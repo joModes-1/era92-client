@@ -3,6 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { colors, soft, tint, jk, offer as O, staffType } from '../../theme';
 import Icon from '../../components/admin/LineIcon';
 import { PlateBox, Row } from './WorkerOffer';
+import { WalkInTag } from './WorkerHomeParts';
 
 const ugx = (n: any) => Number(n || 0).toLocaleString();
 
@@ -40,6 +41,7 @@ export default function CurrentCarCard({
           <Icon name={ready ? 'check' : 'tint'} size={13} color={tone.fg} />
           <Text style={[s.statusText, { color: tone.text }]}>{ready ? 'Ready · collect payment' : 'Washing'}</Text>
         </View>
+        {car.walk_in ? <View style={{ flex: 1, marginLeft: 8 }}><WalkInTag /></View> : null}
         {minutes != null ? (
           <View style={s.timer} accessibilityLabel={`${minutes} minutes in this stage${stale ? ', waiting too long' : ''}`}>
             <Icon name="clock" size={14} color={stale ? colors.error : colors.textSecondary} />
@@ -62,7 +64,7 @@ export default function CurrentCarCard({
       ) : null}
 
       <View style={s.details}>
-        {car.client_name ? <Row label="Client" value={car.client_name} last={!pts && ready} /> : null}
+        {car.client_name && !(car.walk_in && car.client_name === 'Customer') ? <Row label="Client" value={car.client_name} last={!pts && ready} /> : null}
         {!ready ? (
           <Row
             label="You collect"

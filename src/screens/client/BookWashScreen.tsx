@@ -1,17 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, TextInput,
-  ScrollView, Platform, KeyboardAvoidingView, Image, ActivityIndicator,
+  ScrollView, Platform, KeyboardAvoidingView, Image, ActivityIndicator, BackHandler,
 } from 'react-native';
 import CssGradient from '../../components/CssGradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { api } from '../../api';
+import { useAuth } from '../../api/AuthContext';
 import { useAppAlert } from '../../components/AppAlert';
 import { colors, radii, font, spacing, weight, tracking, noFocusRing, shadow } from '../../theme';
 import Icon from '../../components/Icon';
 import GradientIcon from '../../components/GradientIcon';
 import GradientButton from '../../components/GradientButton';
+import { EmptyState } from '../../components/ui';
 import { artFor } from './serviceArt';
 
 /**
@@ -29,6 +31,17 @@ const COLORS = [
 
 type Step = 'details' | 'confirm';
 
+/** A Ugandan number as typed → +256…, or null when it can't be one. */
+function normalisePhone(input: string): string | null {
+  const d = input.replace(/[^\d]/g, '');
+  if (d.length === 10 && d.startsWith('0')) return `+256${d.slice(1)}`;
+  if (d.length === 12 && d.startsWith('256')) return `+${d}`;
+  if (d.length === 9 && !d.startsWith('0')) return `+256${d}`;
+  return null;
+}
+const showPhone = (e164: string) => e164.replace(/^\+256(\d{3})(\d{3})(\d{3})$/, '0$1 $2 $3');
+const newKey = () => `walkin-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
 /** One car as the client fills it in. */
 type CarDraft = { vcId: string; svcId: string; plate: string; color: string };
 const emptyCar = (): CarDraft => ({ vcId: '', svcId: '', plate: '', color: '' });
@@ -45,7 +58,21 @@ export default function BookWashScreen() {
   // preselectServiceName arrives from tapping a service tile directly on the
   // home screen — it names a service, not a vehicle class, so once prices
   // load below we find whichever vehicle class actually offers it.
-  const { branchId, branchName, useFreeWash, usePromo, preselectServiceName, payWithPoints } = route.params || {};
+  //
+  // walkIn: the same form, opened by a WORKER for a client at the bay who
+  // doesn't want the app. Prices come from the worker's own branch, an
+  // optional client phone is asked for (points + SMS receipt), and the
+  // last step starts the wash on the worker instead of booking it.
+  const { useFreeWash, usePromo, preselectServiceName, payWithPoints, walkIn } = route.params || {};
+  const { actor } = useAuth();
+  const branchId: string = walkIn ? actor?.branch_id : route.params?.branchId;
+  const branchName: string = walkIn ? (actor?.branch_name || 'Your branch') : route.params?.branchName;
+  const [phone, setPhone] = useState('');
+  const [phoneError, setPhoneError] = useState('');
+  const walkInPhone = walkIn ? normalisePhone(phone) : null;
+  // One key per set of details, so a retry after a dropped connection gets
+  // the car already started back instead of a second one.
+  const walkInKey = useRef(newKey());
 
   const [step, setStep] = useState<Step>('details');
   const [vehicleClasses, setVehicleClasses] = useState<any[]>([]);
@@ -60,11 +87,29 @@ export default function BookWashScreen() {
   const updateCar = (i: number, patch: Partial<CarDraft>) =>
     setCars((cs) => cs.map((c, j) => (j === i ? { ...c, ...patch } : c)));
 
+  // Android's Back on the confirm step goes back to the car details, like
+  // the header's back arrow — it used to close the whole booking and throw
+  // away everything entered. On the details step it leaves as normal.
   useEffect(() => {
-    (async () => {
+    if (step !== 'confirm') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setStep('details');
+      return true;
+    });
+    return () => sub.remove();
+  }, [step]);
+
+  const [loadError, setLoadError] = useState('');
+  const loadPrices = async () => {
+      setLoading(true);
+      setLoadError('');
       try {
-        const data = await api.clientPricesForBranch(branchId);
-        const vcs = data?.vehicle_classes || [];
+        const data = walkIn ? await api.getEffectivePrices(branchId) : await api.clientPricesForBranch(branchId);
+        // The staff price list names a wash's client points client_points;
+        // the summary below reads client_points_awarded, as on the client list.
+        const vcs = (data?.vehicle_classes || []).map((v: any) => (walkIn
+          ? { ...v, services: (v.services || []).map((x: any) => ({ ...x, client_points_awarded: x.client_points ?? 0 })) }
+          : v));
         setVehicleClasses(vcs);
 
         // Every car starts on the first car type; a tile tapped on the home
@@ -83,19 +128,23 @@ export default function BookWashScreen() {
         }
         setCars((cs) => cs.map((c, i) => ({ ...c, vcId: firstVc, ...(i === 0 ? firstCar : {}) })));
       } catch (e: any) {
-        alert('Could not load prices', e.message);
+        // Shown on the page with a Retry, not as an alert over a blank
+        // screen that stayed blank once the alert was closed.
+        setLoadError(e?.message || 'Could not load prices.');
       }
       setLoading(false);
-    })();
-  }, [branchId]);
+  };
+  useEffect(() => { loadPrices(); }, [branchId]);
 
   // The client's points account: the balance and the owner's point value, so
   // "Redeem points" can say exactly what the points cover, and whether the
   // scheme is on at all, so the confirm step can say what this wash earns.
   const [pointsInfo, setPointsInfo] = useState<{ balance: number; point_value_ugx: number; enabled?: boolean } | null>(null);
   useEffect(() => {
+    // A worker has no points account of their own to show here.
+    if (walkIn) return;
     api.clientPoints().then(setPointsInfo).catch(() => setPointsInfo(null));
-  }, []);
+  }, [walkIn]);
 
   /** A car's chosen car type, the wash types priced for it, and the chosen one. */
   const describe = (car: CarDraft) => {
@@ -136,13 +185,67 @@ export default function BookWashScreen() {
   // from.
   const pointsEarned = useMemo(() => {
     if (useFreeWash) return 0;
+    // A walk-in earns points only on a phone number.
+    if (walkIn && !walkInPhone) return 0;
     if (pointsInfo?.enabled === false) return 0;
     if (pointsPlan && pointsPlan.due === 0) return 0;
     return Number(paid.service?.client_points_awarded || 0);
-  }, [useFreeWash, pointsInfo?.enabled, pointsPlan, paid.service?.client_points_awarded]);
+  }, [useFreeWash, walkIn, walkInPhone, pointsInfo?.enabled, pointsPlan, paid.service?.client_points_awarded]);
+
+  useEffect(() => { walkInKey.current = newKey(); }, [cars, walkInPhone]);
+
+  /** Continue from the details step — a walk-in's phone is checked first. */
+  const toConfirm = () => {
+    if (walkIn && phone.trim() && !walkInPhone) {
+      setPhoneError('Check the number — it should look like 0772 123 456.');
+      return;
+    }
+    setPhoneError('');
+    setStep('confirm');
+  };
+
+  /** A walk-in: start the wash on this worker; it shows on their home. */
+  const startWalkIn = async () => {
+    const car = cars[0];
+    const body = {
+      vehicle_class_id: car.vcId,
+      service_id: car.svcId,
+      plate: car.plate.trim() || undefined,
+      vehicle_color: car.color || undefined,
+      client_phone: walkInPhone || undefined,
+    };
+    let res: any;
+    try {
+      res = await api.startWalkIn(body, walkInKey.current);
+    } catch (e: any) {
+      // The shift opens itself when the home screen loads; if it hasn't
+      // yet, open it and try once more.
+      if (e?.code !== 'NO_OPEN_SHIFT') throw e;
+      await api.openShift().catch(() => {});
+      res = await api.startWalkIn(body, walkInKey.current);
+    }
+    navigation.goBack();
+    if (res?.duplicate_warning) {
+      alert('Started — check for a duplicate', 'A car of the same type and wash is already in the queue. If it is the same car, ask your manager to cancel one.');
+    }
+  };
 
   const submit = async () => {
     setSubmitting(true);
+    if (walkIn) {
+      try {
+        await startWalkIn();
+      } catch (e: any) {
+        if (e?.code === 'BAD_PHONE' || e?.code === 'STAFF_PHONE' || e?.code === 'PHONE_NOT_HERE') {
+          setPhoneError(e.message);
+          setStep('details');
+        } else {
+          alert('Could not start this car', e?.message || 'Try again.');
+        }
+        setSubmitting(false);
+      }
+      return;
+    }
     try {
       if (usePromo) {
         await api.clientBookPromo({
@@ -204,10 +307,22 @@ export default function BookWashScreen() {
     </View>
   );
 
-  if (loading) {
+  if (loading || loadError) {
     return (
       <View style={s.root}>
         <Header title="Enter Car details" onBack={() => navigation.goBack()} />
+        <View style={s.loadingRoot}>
+          {loading ? (
+            <ActivityIndicator size="large" color={colors.brandViolet} />
+          ) : (
+            <EmptyState
+              icon="exclamation-triangle"
+              title="Could not load prices"
+              message={loadError}
+              action={<GradientButton title="Try again" onPress={loadPrices} icon="redo" />}
+            />
+          )}
+        </View>
       </View>
     );
   }
@@ -339,6 +454,9 @@ export default function BookWashScreen() {
                 <View style={s.summaryRows}>
                   <SummaryRow label="Car plate" value={car.plate || 'Not given'} />
                   <SummaryRow label="Color" value={car.color || 'Not given'} />
+                  {walkIn ? (
+                    <SummaryRow label="Client phone" value={walkInPhone ? showPhone(walkInPhone) : 'Not given'} />
+                  ) : null}
                   {payWithPoints ? (
                     <View style={s.freeRow}>
                       <Icon name="award" size={13} color="#fff" />
@@ -369,7 +487,7 @@ export default function BookWashScreen() {
         </ScrollView>
 
         <View style={[s.footer, { paddingBottom: insets.bottom + spacing.lg }]}>
-          <GradientButton variant="sweep" size="action" full title={pair ? 'Book both cars' : 'Book Service'} onPress={submit} loading={submitting} />
+          <GradientButton variant="sweep" size="action" full title={pair ? 'Book both cars' : walkIn ? 'Start washing' : 'Book Service'} onPress={submit} loading={submitting} />
         </View>
       </View>
     );
@@ -489,6 +607,27 @@ export default function BookWashScreen() {
             ))}
           </View>
         )}
+
+        {walkIn ? (
+          <>
+            <Text style={[s.fieldLabel, { marginTop: spacing.lg }]}>Client phone (optional)</Text>
+            <TextInput
+              value={phone}
+              onChangeText={(t) => { setPhone(t); setPhoneError(''); }}
+              placeholder="07XX XXX XXX"
+              placeholderTextColor={colors.textMuted}
+              keyboardType="phone-pad"
+              maxLength={16}
+              style={[s.input, phoneError ? { borderColor: colors.error } : null]}
+              accessibilityLabel="Client phone number"
+            />
+            <Text style={[s.caption, { marginTop: 6 }, phoneError ? { color: colors.errorText } : null]}>
+              {phoneError || (Number(service?.client_points_awarded || 0) > 0
+                ? `With a number the client earns ${service.client_points_awarded} points and gets an SMS receipt. Leave it empty if they don't want that.`
+                : 'With a number the client gets an SMS receipt. Leave it empty if they don\'t want that.')}
+            </Text>
+          </>
+        ) : null}
       </View>
     );
   };
@@ -504,7 +643,7 @@ export default function BookWashScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Text style={s.caption}>{branchName}</Text>
+          <Text style={s.caption}>{walkIn ? `${branchName} · Walk-in, client without the app` : branchName}</Text>
 
           {usePromo ? (
             <View style={s.promoNote}>
@@ -520,7 +659,7 @@ export default function BookWashScreen() {
         </ScrollView>
 
         <View style={[s.footer, { paddingBottom: insets.bottom + spacing.lg }]}>
-          <GradientButton variant="sweep" size="action" full title="Continue" onPress={() => setStep('confirm')} disabled={!canContinue} />
+          <GradientButton variant="sweep" size="action" full title="Continue" onPress={toConfirm} disabled={!canContinue} />
         </View>
       </KeyboardAvoidingView>
     </View>

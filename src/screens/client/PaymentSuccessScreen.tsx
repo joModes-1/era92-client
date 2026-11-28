@@ -17,7 +17,7 @@ import { markPaymentDone } from './paymentToast';
 export default function PaymentSuccessScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { wash, method, paid } = route.params || {};
+  const { wash, method, paid, paidWith } = route.params || {};
 
   // What is still owed after any points the client spent at booking.
   const amountDue = wash?.amount_due_ugx != null ? Number(wash.amount_due_ugx) : Number(wash?.quoted_amount_ugx || 0);
@@ -35,15 +35,21 @@ export default function PaymentSuccessScreen() {
       ? `Hand UGX ${amountDue.toLocaleString()} cash to the attendant when your car is ready. They confirm it in the app.`
       : `Pay UGX ${amountDue.toLocaleString()} with ${methodName} to the attendant at the bay. They confirm it in the app.`;
 
-  const paymentTypeLabel =
+  // After an online payment, what PesaPal says was actually used — the
+  // customer can pick a different channel on PesaPal's page than the one
+  // they tapped in the app.
+  const picked =
     method === 'mtn' ? 'MTN MoMo'
       : method === 'airtel' ? 'Airtel Money'
         : 'Cash';
+  const paymentTypeLabel = paid && paidWith
+    ? (/airtel/i.test(paidWith) ? 'Airtel Money' : /mtn|momo/i.test(paidWith) ? 'MTN MoMo' : String(paidWith))
+    : picked;
 
   return (
     <PaymentReceipt
       visible
-      onClose={() => { markPaymentDone(); navigation.popToTop(); }}
+      onClose={() => { markPaymentDone(!!paid); navigation.popToTop(); }}
       reference={wash?.receipt_no || wash?.job_no || 'Pending'}
       item={wash?.service_name || 'Wash'}
       paymentType={paymentTypeLabel}

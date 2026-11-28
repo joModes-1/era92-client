@@ -46,6 +46,20 @@ const SEVERITIES = [
   { value: 'blocking', label: 'Cannot work' },
 ];
 
+// Customers get their own wording, and none of the staff options ("Blocking
+// my work", "Cannot work") — same categories underneath, so reports land in
+// the same queue.
+const CLIENT_CATEGORIES = [
+  { value: 'bug', label: 'Something in the app is broken' },
+  { value: 'wrong_data', label: 'Wrong price, payment or points' },
+  { value: 'suggestion', label: 'Suggestion' },
+  { value: 'other', label: 'Something else' },
+];
+const CLIENT_SEVERITIES = SEVERITIES.filter((s) => s.value !== 'blocking');
+const CLIENT_CATEGORY_LABEL: Record<string, string> = Object.fromEntries(
+  CLIENT_CATEGORIES.map((c) => [c.value, c.label])
+);
+
 const CATEGORY_LABEL: Record<string, string> = Object.fromEntries(
   CATEGORIES.map((c) => [c.value, c.label])
 );
@@ -91,7 +105,8 @@ export default function ReportIssueScreen() {
 
   // Compose
   const [composing, setComposing] = useState(false);
-  const [category, setCategory] = useState('cannot_do_my_job');
+  const isClient = actor?.type === 'client' || actor?.role === 'client';
+  const [category, setCategory] = useState(isClient ? 'bug' : 'cannot_do_my_job');
   const [severity, setSeverity] = useState('normal');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
@@ -121,7 +136,8 @@ export default function ReportIssueScreen() {
   };
 
   const openCompose = () => {
-    setCategory('cannot_do_my_job');
+    // A client never sees the staff-only "Blocking my work" option.
+    setCategory(isClient ? 'bug' : 'cannot_do_my_job');
     setSeverity('normal');
     setSubject('');
     setBody('');
@@ -296,7 +312,7 @@ export default function ReportIssueScreen() {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.subject} numberOfLines={2}>{item.subject}</Text>
                         <Text style={styles.meta} numberOfLines={1}>
-                          {CATEGORY_LABEL[item.category] || item.category} · {whenLabel(item.created_at)}
+                          {(isClient && CLIENT_CATEGORY_LABEL[item.category]) || CATEGORY_LABEL[item.category] || item.category} · {whenLabel(item.created_at)}
                         </Text>
                       </View>
                       <View style={styles.badgeStack}>
@@ -374,14 +390,14 @@ export default function ReportIssueScreen() {
           label="What kind of problem?"
           value={category}
           onChange={(v: any) => setCategory(v)}
-          options={CATEGORIES}
+          options={isClient ? CLIENT_CATEGORIES : CATEGORIES}
         />
 
         <PillPicker
           label="How bad is it?"
           value={severity}
           onChange={(v: any) => setSeverity(v)}
-          options={SEVERITIES}
+          options={isClient ? CLIENT_SEVERITIES : SEVERITIES}
         />
 
         <Field

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Modal, View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform,
+  Modal, View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
@@ -38,10 +38,12 @@ type NearbyBranch = {
 };
 
 export default function BranchPickerSheet({
-  visible, onClose, onPicked,
+  visible, onClose, onPicked, onScan,
 }: {
   visible: boolean;
   onClose: () => void;
+  /** Open the QR scanner instead — the way in when no branch is listed. */
+  onScan?: () => void;
   /** Same hand-off BranchScanScreen performs: BookWash takes branchId + branchName. */
   onPicked: (branch: { id: string; name: string; code: string }) => void;
 }) {
@@ -52,6 +54,9 @@ export default function BranchPickerSheet({
   const [loading, setLoading] = useState(false);
   const [branches, setBranches] = useState<NearbyBranch[] | null>(null);
   const [locationNote, setLocationNote] = useState<string | null>(null);
+  // Location was refused for good: the OS won't ask again, so the only way
+  // to turn it on is the app's page in Settings.
+  const [locationBlocked, setLocationBlocked] = useState(false);
   const requestedRef = useRef(false);
 
   useEffect(() => {
@@ -68,6 +73,7 @@ export default function BranchPickerSheet({
         // Foreground one-shot fix only. If permission was already granted
         // this never prompts; if it was permanently denied this fails soft.
         const perm = await Location.requestForegroundPermissionsAsync();
+        setLocationBlocked(!perm.granted && perm.canAskAgain === false && Platform.OS !== 'web');
         let lat: number | undefined;
         let lng: number | undefined;
 
@@ -89,11 +95,20 @@ export default function BranchPickerSheet({
 
         // With a fix: nearest-first within 25km. Without: all branches,
         // alphabetical, no distances (server decides; same endpoint).
-        const rows: NearbyBranch[] = await api.nearbyBranches(
+        const hasFix = lat !== undefined && lng !== undefined;
+        let rows: NearbyBranch[] = await api.nearbyBranches(
           actor.org_id,
-          lat !== undefined && lng !== undefined ? lat : undefined,
-          lat !== undefined && lng !== undefined ? lng : undefined,
+          hasFix ? lat : undefined,
+          hasFix ? lng : undefined,
         );
+        // Nothing within 25km — someone travelling, or an app reviewer
+        // abroad. An empty list is a dead end; show every branch instead.
+        if (hasFix && (!Array.isArray(rows) || rows.length === 0)) {
+          rows = await api.nearbyBranches(actor.org_id, undefined, undefined);
+          if (Array.isArray(rows) && rows.length > 0) {
+            setLocationNote('No branch is close to you, so here are all of them.');
+          }
+        }
         setBranches(Array.isArray(rows) ? rows : []);
       } catch (e: any) {
         setBranches([]);
@@ -136,6 +151,11 @@ export default function BranchPickerSheet({
             <View style={styles.note}>
               <Icon name="map-marker" size={12} color={colors.textMuted} />
               <Text style={styles.noteText}>{locationNote}</Text>
+              {locationBlocked ? (
+                <TouchableOpacity onPress={() => Linking.openSettings().catch(() => {})} hitSlop={8} accessibilityRole="link">
+                  <Text style={styles.noteLink}>Turn on in Settings</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           ) : null}
 
@@ -158,7 +178,7 @@ export default function BranchPickerSheet({
                   Nothing within range right now. You can still scan the QR code on the wall at any branch.
                 </Text>
                 <TouchableOpacity
-                  onPress={onClose}
+                  onPress={() => { onClose(); onScan?.(); }}
                   style={styles.scanFallbackBtn}
                   activeOpacity={0.8}
                 >
@@ -281,6 +301,7 @@ const styles = StyleSheet.create({
     fontSize: font.xs, color: colors.textMuted, textAlign: 'center',
     lineHeight: 17, maxWidth: '86%',
   },
+  noteLink: { fontSize: font.xs, fontWeight: weight.bold, color: colors.primary },
   scanFallbackBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 7,
     backgroundColor: colors.primary, borderRadius: radii.full,

@@ -16,12 +16,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      await loadTokens();
-      const saved = await getActor();
-      if (saved) {
-        setActorState(saved);
+      // A damaged saved session (bad JSON, storage error) used to throw
+      // here and leave `loading` true for good — the app sat on the splash
+      // forever. Now it is cleared and the person just signs in again.
+      try {
+        await loadTokens();
+        const saved = await getActor();
+        if (saved) {
+          setActorState(saved);
+        }
+      } catch {
+        await clearTokens().catch(() => {});
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     })();
 
     // Any request anywhere in the app can discover the session is dead

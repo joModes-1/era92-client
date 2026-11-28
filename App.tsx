@@ -30,6 +30,7 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 SplashScreen.setOptions({ fade: true, duration: 250 });
 import WelcomeScreen from './src/screens/WelcomeScreen';
 import BrandSplash from './src/components/BrandSplash';
+import ErrorBoundary from './src/components/ErrorBoundary';
 import RegisterScreen from './src/screens/RegisterScreen';
 import ProfileScreen from './src/screens/shared/ProfileScreen';
 import ReportIssueScreen from './src/screens/shared/ReportIssueScreen';
@@ -54,6 +55,7 @@ import OrganizationsScreen from './src/screens/sysadmin/OrganizationsScreen';
 import PlatformAdminsScreen from './src/screens/sysadmin/PlatformAdminsScreen';
 import BillingScreen from './src/screens/sysadmin/BillingScreen';
 import OrgDetailScreen from './src/screens/sysadmin/OrgDetailScreen';
+import UseWebConsoleScreen from './src/screens/sysadmin/UseWebConsoleScreen';
 
 import OrgDashboardScreen from './src/screens/orgadmin/DashboardScreen';
 import LiveJobsScreen from './src/screens/orgadmin/LiveJobsScreen';
@@ -74,7 +76,7 @@ import BookWashScreen from './src/screens/client/BookWashScreen';
 import PaymentMethodScreen from './src/screens/client/PaymentMethodScreen';
 import PaymentSuccessScreen from './src/screens/client/PaymentSuccessScreen';
 
-import { View } from 'react-native';
+import { View, Platform } from 'react-native';
 import { colors, soft } from './src/theme';
 
 const Stack = createNativeStackNavigator();
@@ -273,11 +275,24 @@ function RootNavigator() {
     client: ClientDrawer,
   };
 
+  // The platform console stays on the website — the store app shows a
+  // "use the web console" page instead (store review + exposure, see
+  // UseWebConsoleScreen).
+  if (Platform.OS !== 'web') {
+    roleDrawers.sysadmin = UseWebConsoleScreen;
+    roleDrawers.platform = UseWebConsoleScreen;
+  }
+
   const RoleDrawer = roleDrawers[role] || ClientDrawer;
 
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="App" component={RoleDrawer} />
+      {/* A client at the bay without the app: the worker fills in the same
+          booking form the customers use (BookWashScreen, walkIn mode). */}
+      {role === 'worker' && (
+        <Stack.Screen name="BookWash" component={BookWashScreen} options={{ presentation: 'fullScreenModal' }} />
+      )}
       {role === 'client' && (
         <>
           {/* Scanning the branch's wall QR — matches ScannerSheet's own
@@ -342,14 +357,16 @@ export default function App() {
           battery icons are dark. The dark screens (splash, QR scanner) set
           their own light bar while they are up. */}
       <StatusBar style="dark" />
-      <AppAlertProvider>
-        <AuthProvider>
-          <NavigationContainer>
-            <Root />
-          </NavigationContainer>
-          <OtaUpdatePrompt />
-        </AuthProvider>
-      </AppAlertProvider>
+      <ErrorBoundary>
+        <AppAlertProvider>
+          <AuthProvider>
+            <NavigationContainer>
+              <Root />
+            </NavigationContainer>
+            <OtaUpdatePrompt />
+          </AuthProvider>
+        </AppAlertProvider>
+      </ErrorBoundary>
     </SafeAreaProvider>
   );
 }

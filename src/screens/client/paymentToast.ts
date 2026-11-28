@@ -1,14 +1,16 @@
 // One-shot flag from the payment receipt to the home screen: the receipt
 // sets it on Continue, and the home screen consumes it on focus to show the
-// "Payment Successfully" toast once.
-let pending = false;
+// toast once. It carries whether money actually went through online, so a
+// paid customer isn't told to "pay the attendant" — an invitation to pay
+// twice.
+let pending: { paid: boolean } | null = null;
 
-export function markPaymentDone() {
-  pending = true;
+export function markPaymentDone(paid = false) {
+  pending = { paid };
 }
 
-export function consumePaymentDone(): boolean {
+export function consumePaymentDone(): { paid: boolean } | null {
   const was = pending;
-  pending = false;
+  pending = null;
   return was;
 }

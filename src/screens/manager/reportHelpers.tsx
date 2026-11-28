@@ -1,4 +1,4 @@
-import React, { useState, useCallback, ReactNode } from 'react';
+import React, { useState, useCallback, useEffect, useRef, ReactNode } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
 import { colors, radii, font, spacing, weight, tracking, shadow } from '../../theme';
@@ -9,8 +9,14 @@ import GradientButton from '../../components/GradientButton';
 import Icon from '../../components/Icon';
 import { Surface, SkeletonList, EmptyState } from '../../components/ui';
 
-export const today = () => new Date().toISOString().slice(0, 10);
-export const weekAgo = () => new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+// The business's day — Uganda's (UTC+3, no daylight saving) — not UTC,
+// which is still yesterday until 3 a.m. there, and not the phone's own zone,
+// which would be wrong for anyone checking from abroad. Matches the server
+// (server/src/utils/localDay.ts).
+const ugDay = (offsetDays = 0) =>
+  new Date(Date.now() + 3 * 3600_000 + offsetDays * 86400_000).toISOString().slice(0, 10);
+export const today = () => ugDay();
+export const weekAgo = () => ugDay(-7);
 
 /** "Aug 24 – Aug 30" style range label for report subtitles. */
 export function rangeLabel(from: string, to: string) {
@@ -26,10 +32,13 @@ export function ReportScreen({
   render,
   headerAction,
   headerRail,
+  reloadKey,
 }: {
   title: string;
   subtitle?: string;
   load: () => Promise<any>;
+  /** Change this to reload — for a filter on the page, like a period. */
+  reloadKey?: unknown;
   render: (data: any) => React.ReactNode;
   headerAction?: ReactNode;
   /** Optional live stats rendered into the header gradient. */
@@ -40,22 +49,37 @@ export function ReportScreen({
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
+  // Callers pass `load` inline, so it is a new function on every render.
+  // Depending on it directly made fetch → setData → render → new load →
+  // fetch again, forever, for as long as the screen was open. The latest
+  // load lives in a ref instead; what should trigger a reload is a visit
+  // (focus) or an explicit `reloadKey` change.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
   const fetchData = useCallback(async () => {
     try {
-      const d = await load();
+      const d = await loadRef.current();
       setData(d);
       setError('');
     } catch (e: any) {
       setError(e?.message || 'Could not load this report.');
     }
     setLoaded(true);
-  }, [load]);
+  }, []);
 
   // Load on every visit, not just the first: drawer screens stay mounted, so
   // a once-only load showed stale figures when the user came back (Loyalty
   // still showing points already spent on a booking, a report missing
   // today's washes).
   useFocusEffect(useCallback(() => { fetchData(); }, [fetchData]));
+
+  // A filter on the page changed (e.g. the leaderboard's period).
+  const firstKey = useRef(true);
+  useEffect(() => {
+    if (firstKey.current) { firstKey.current = false; return; }
+    fetchData();
+  }, [reloadKey, fetchData]);
 
   const onRefresh = async () => {
     setRefreshing(true);

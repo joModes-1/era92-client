@@ -7,6 +7,7 @@ import ScreenHeader from '../../components/ScreenHeader';
 import GradientButton from '../../components/GradientButton';
 import { useAppAlert } from '../../components/AppAlert';
 import { Surface, SectionHeader, ListRow, Field, Avatar } from '../../components/ui';
+import { LINKS, openLink } from '../../utils/links';
 
 const ROLE_LABEL: Record<string, string> = {
   worker: 'Worker',
@@ -72,7 +73,7 @@ export default function ProfileScreen() {
   const confirmDelete = () => {
     alert(
       'Delete your account?',
-      'This permanently removes your name, phone, and login details. Your wash and points history stays with the business for their records, but is no longer linked to you. This cannot be undone.',
+      'This permanently removes your name, phone number, number plates and login details, and any unused points. A record that each wash happened stays with the business for its accounts, but is no longer linked to you. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -83,6 +84,10 @@ export default function ProfileScreen() {
             try {
               await api.deleteClientAccount();
               await logout();
+              // Shown over the Welcome screen: the alert host sits above
+              // sign-in, so the person sees it worked rather than just
+              // landing back at the start.
+              alert('Account deleted', 'Your account and personal details have been removed. Thanks for washing with us.');
             } catch (e: any) {
               alert('Could not delete account', e.message);
               setDeleting(false);
@@ -158,6 +163,18 @@ export default function ProfileScreen() {
               icon="save"
               full
             />
+          </Surface>
+        </View>
+
+        {/* Help & legal — the stores require the privacy policy and a
+            support contact to be reachable from inside the app. */}
+        <View>
+          <SectionHeader title="Help & legal" />
+          <Surface elevation="sm" padded="sm" style={{ paddingHorizontal: spacing.md }}>
+            <ListRow leading="life-ring" title="Help & support" subtitle="Contact the 92 CarWash team" onPress={() => openLink(LINKS.support)} />
+            <ListRow leading="shield-alt" title="Privacy policy" onPress={() => openLink(LINKS.privacy)} />
+            <ListRow leading="file-alt" title="Terms & conditions" onPress={() => openLink(LINKS.terms)} />
+            <ListRow leading="undo" title="Refunds & cancellations" onPress={() => openLink(LINKS.refunds)} last />
           </Surface>
         </View>
 

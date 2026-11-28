@@ -143,14 +143,14 @@ export default function ScannerSheet({
                   <Text style={styles.fallbackTitle}>Camera access needed</Text>
                   <Text style={styles.fallbackText}>
                     {permission.canAskAgain
-                      ? "Allow the camera so you can scan the customer's code."
+                      ? 'The camera is used to scan the QR code at the branch. You can say no and enter it by hand instead.'
                       : 'Camera access was turned off for this app. Turn it back on in Settings to scan.'}
                   </Text>
                   {/* Once denied a second time, the OS stops showing its own
                       dialog and requestPermission() silently no-ops — the
                       only way back is the system Settings screen. */}
                   <GradientButton
-                    title={permission.canAskAgain ? 'Allow camera' : 'Open Settings'}
+                    title={permission.canAskAgain ? 'Continue' : 'Open Settings'}
                     onPress={permission.canAskAgain ? requestPermission : () => Linking.openSettings()}
                     icon="camera"
                     full
@@ -230,10 +230,10 @@ export default function ScannerSheet({
         {allowManual && !webNoCamera && (
           <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.lg }]}>
             <Text style={styles.footerNote}>
-              {showManual ? 'Point the camera at the code instead' : 'Or enter car details manually'}
+              {showManual ? 'Point the camera at the code instead' : `Or type the ${(manualLabel || 'code').toLowerCase()} instead`}
             </Text>
             <GradientButton variant="sweep" size="action" full
-              title={showManual ? 'Scan the code' : 'Enter car details'}
+              title={showManual ? 'Scan the code' : `Enter ${(manualLabel || 'code').toLowerCase()}`}
               onPress={() => setShowManual((s) => !s)}
             />
           </View>

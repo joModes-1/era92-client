@@ -11,6 +11,8 @@ import { colors, radii, font, spacing, weight, tracking, noFocusRing } from '../
 import Icon from '../../components/Icon';
 import GradientButton from '../../components/GradientButton';
 import { ugLocalDigits } from '../../utils/phone';
+import { useOnlinePayments } from './useOnlinePayments';
+import { openPaymentPage, canReturnToApp, PAYMENT_RETURN_URL } from '../../utils/paymentBrowser';
 
 /**
  * "Tell us how you're paying" — the client's declared payment intent.
@@ -25,7 +27,6 @@ import { ugLocalDigits } from '../../utils/phone';
  * still only a declaration for the worker to confirm at the bay.
  */
 type PaymentMethod = 'mtn' | 'airtel' | 'cash';
-const SHOW_MOBILE_MONEY = true;
 
 export default function PaymentMethodScreen() {
   const navigation = useNavigation<any>();
@@ -33,7 +34,10 @@ export default function PaymentMethodScreen() {
   const alert = useAppAlert();
   const { wash } = route.params || {};
 
-  const [method, setMethod] = useState<PaymentMethod>(SHOW_MOBILE_MONEY ? 'mtn' : 'cash');
+  const SHOW_MOBILE_MONEY = useOnlinePayments();
+  const [method, setMethod] = useState<PaymentMethod>('mtn');
+  // Online payment turned out to be off: fall back to cash.
+  useEffect(() => { if (!SHOW_MOBILE_MONEY) setMethod('cash'); }, [SHOW_MOBILE_MONEY]);
   const [phone, setPhone] = useState('');
   const [submitting, setSubmitting] = useState(false);
   // Set once PesaPal's page has been opened: the payment we are waiting on.
@@ -44,16 +48,16 @@ export default function PaymentMethodScreen() {
   const needsPhone = method === 'mtn' || method === 'airtel';
   const canSubmit = !needsPhone || phone.replace(/\D/g, '').length >= 9;
 
-  const finish = (paid: boolean) => {
+  const finish = (paid: boolean, paidWith?: string | null) => {
     if (done.current) return;
     done.current = true;
-    navigation.replace('PaymentSuccess', { wash, method, paid });
+    navigation.replace('PaymentSuccess', { wash, method, paid, paidWith });
   };
 
   const checkPayment = async (id: string, quiet = false) => {
     try {
       const p: any = await api.getPayment(id);
-      if (p?.status === 'succeeded') finish(true);
+      if (p?.status === 'succeeded') finish(true, p?.paid_with);
       else if (p?.status === 'failed' && !quiet) {
         setAwaiting(null);
         alert('Payment did not go through', 'You have not been charged for this attempt. You can try again.');
@@ -68,16 +72,25 @@ export default function PaymentMethodScreen() {
     return () => clearInterval(t);
   }, [awaiting]);
 
+  // In-app PesaPal browser; checked as soon as the customer is back.
+  const openPay = (id: string, url: string) => {
+    openPaymentPage(url)
+      .then((how) => { if (how !== 'opened') checkPayment(id, how === 'closed'); })
+      .catch(() => alert('Could not open the payment page', 'Tap "Open payment page" to try again.'));
+  };
+
   const submit = async () => {
     if (!canSubmit) return;
     setSubmitting(true);
     try {
       if (needsPhone) {
         await api.declarePaymentIntent(wash.id, { method, phone: `+256${phone.replace(/\D/g, '')}` });
-        const p: any = await api.startPayment(wash.id, `0${phone.replace(/\D/g, '').slice(-9)}`);
+        const p: any = await api.startPayment(
+          wash.id, `0${phone.replace(/\D/g, '').slice(-9)}`, canReturnToApp() ? PAYMENT_RETURN_URL : undefined
+        );
         setAwaiting({ id: p.payment_id, url: p.redirect_url });
-        Linking.openURL(p.redirect_url).catch(() => alert('Could not open the payment page', 'Tap "Open payment page" to try again.'));
         setSubmitting(false);
+        openPay(p.payment_id, p.redirect_url);
         return;
       }
       const res: any = await api.declarePaymentIntent(wash.id, {
@@ -158,7 +171,7 @@ export default function PaymentMethodScreen() {
               <TextInput
                 value={phone}
                 onChangeText={(t) => setPhone(ugLocalDigits(t))}
-                placeholder="782235801"
+                placeholder="7XX XXX XXX"
                 placeholderTextColor={colors.textMuted}
                 keyboardType="phone-pad"
                 style={styles.phoneInput}
@@ -179,7 +192,7 @@ export default function PaymentMethodScreen() {
             <View style={{ marginTop: spacing.xl, gap: spacing.md }}>
               <Text style={styles.methodNoteText}>Waiting for your payment… finish it on the PesaPal page, then come back here.</Text>
               <GradientButton title="I've paid — check now" onPress={() => checkPayment(awaiting.id)} size="lg" full />
-              <GradientButton title="Open payment page" variant="secondary" onPress={() => Linking.openURL(awaiting.url)} size="lg" full />
+              <GradientButton title="Open payment page" variant="secondary" onPress={() => openPay(awaiting.id, awaiting.url)} size="lg" full />
             </View>
           ) : (
           <GradientButton

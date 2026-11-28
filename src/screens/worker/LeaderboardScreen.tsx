@@ -33,7 +33,7 @@ const MEDAL = colors.medal;
 export default function LeaderboardScreen() {
   const { actor } = useAuth();
   const [period, setPeriod] = useState<Period>('week');
-  // A new function when the period changes, so the screen reloads for it.
+  // Reloads when the period changes, via reloadKey below.
   const load = useCallback(() => api.leaderboard(period), [period]);
 
   return (
@@ -41,6 +41,7 @@ export default function LeaderboardScreen() {
       title="Leaderboard"
       subtitle="Points earned at your branch"
       load={load}
+      reloadKey={period}
       render={(rows) => {
         const list: any[] = (Array.isArray(rows) ? rows : []).filter((r) => Number(r.points) > 0 || r.id === actor?.id);
         const me = list.find((r) => r.id === actor?.id);

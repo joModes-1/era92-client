@@ -12,7 +12,7 @@ import GradientButton from '../components/GradientButton';
 import Icon from '../components/Icon';
 import UgandaFlag from '../components/UgandaFlag';
 import { ugLocalDigits } from '../utils/phone';
-import { Sheet } from '../components/ui';
+import { Sheet, Field } from '../components/ui';
 
 /**
  * Customer sign-in: a phone number and a code, nothing else.
@@ -52,7 +52,9 @@ export default function RegisterScreen() {
   const [focused, setFocused] = useState(false);
   // Set once a brand-new client account exists: the "Accounts" sheet shows
   // it, and the app is only entered when they pick it.
-  const [newAccount, setNewAccount] = useState<{ name: string; phone: string } | null>(null);
+  const [newAccount, setNewAccount] = useState<{ name: string; phone: string; nameNeeded?: boolean } | null>(null);
+  // Typed on the new-account sheet when no registered name was found.
+  const [typedName, setTypedName] = useState('');
   const [entering, setEntering] = useState(false);
 
   const codeInput = useRef<TextInput>(null);
@@ -94,7 +96,9 @@ export default function RegisterScreen() {
       } else {
         setTimeout(() => codeInput.current?.focus(), 350);
       }
-      if (data.sent === false) {
+      // In test mode the code is already filled in, and the sandbox SMS
+      // gateway never delivers — "could not send" would only mislead.
+      if (data.sent === false && !data.otp_code) {
         setError('We could not send the code by SMS. Check the number, or try again.');
       }
     } catch (e: any) {
@@ -136,7 +140,9 @@ export default function RegisterScreen() {
           setNewAccount({
             name: me.full_name || data.full_name || 'Customer',
             phone: me.phone || data.phone || '',
+            nameNeeded: !!data.name_needed,
           });
+          setTypedName('');
           setLoading(false);
           return;
         }
@@ -153,6 +159,10 @@ export default function RegisterScreen() {
   const enterAsNewAccount = async () => {
     setEntering(true);
     try {
+      // No registered name was found: save the one they typed first.
+      if (newAccount?.nameNeeded) {
+        await api.updateMe({ full_name: typedName.trim() });
+      }
       // Publishing the actor is what swaps the sign-in stack for the app.
       await refreshActor();
     } catch (e: any) {
@@ -278,6 +288,27 @@ export default function RegisterScreen() {
             signed in, so the only ways on are into it or onto another. */}
         <Sheet visible={!!newAccount} onClose={addAnotherAccount} dismissable={false}>
           <Text style={styles.sheetTitle}>Accounts</Text>
+          {newAccount?.nameNeeded ? (
+            // MTN / Airtel had no name for this number, so ask — rather than
+            // greet a new customer as "user123" or a stranger's name.
+            <View style={{ gap: spacing.md, marginTop: spacing.md }}>
+              <Text style={styles.sheetSub}>What should we call you?</Text>
+              <Field
+                label="Your name"
+                value={typedName}
+                onChangeText={setTypedName}
+                placeholder="e.g. Sarah Nakato"
+                autoCapitalize="words"
+                autoFocus
+                maxLength={60}
+                returnKeyType="done"
+                onSubmitEditing={() => { if (typedName.trim().length >= 2) enterAsNewAccount(); }}
+                style={{ marginBottom: 0 }}
+              />
+              <GradientButton size="action" full title="Continue" onPress={enterAsNewAccount}
+                loading={entering} disabled={typedName.trim().length < 2} />
+            </View>
+          ) : (<>
           <Text style={styles.sheetSub}>Choose account</Text>
 
           <TouchableOpacity
@@ -301,6 +332,7 @@ export default function RegisterScreen() {
             </View>
             {entering ? <ActivityIndicator size="small" color={colors.primary} /> : null}
           </TouchableOpacity>
+          </>)}
 
           <TouchableOpacity
             style={styles.addAccount}

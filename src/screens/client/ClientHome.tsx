@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, RefreshControl, TouchableOpacity } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../api/AuthContext';
 import { api } from '../../api';
@@ -12,6 +12,7 @@ import { consumePaymentDone } from './paymentToast';
 import { artFor } from './serviceArt';
 import PointsSheet, { ledgerEntries, pendingPointsFor } from './PointsSheet';
 import NotificationPrompt from '../../components/NotificationPrompt';
+import OfflineBanner from '../../components/OfflineBanner';
 import BranchPickerSheet from '../../components/BranchPickerSheet';
 import PaymentPromptSheet from './PaymentPromptSheet';
 import { useAppAlert } from '../../components/AppAlert';
@@ -81,11 +82,16 @@ export default function ClientHome({ navigation }: any) {
   // Wash ids whose payment prompt was closed this session, so it pops up
   // once per booking rather than on every 8s poll.
   const [dismissedPrompts, setDismissedPrompts] = useState<string[]>([]);
-  const [showPaidToast, setShowPaidToast] = useState(false);
+  // null: no toast. paid: money already went through online.
+  const [showPaidToast, setShowPaidToast] = useState<null | { paid: boolean }>(null);
   // Tapping a pending row reopens the payment popup for that car, even
   // after it was closed.
   const [forcePromptId, setForcePromptId] = useState<string | null>(null);
   const [pointsOpen, setPointsOpen] = useState(false);
+
+  // The two lists the home screen is built from both failed: say so,
+  // instead of showing an empty account ("No washes yet", 0 points).
+  const [offline, setOffline] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -107,6 +113,7 @@ export default function ClientHome({ navigation }: any) {
         setVcs(prices.value.vehicle_classes || []);
       }
       if (promoRes.status === 'fulfilled') setPromo(promoRes.value);
+      setOffline(a.status === 'rejected' && h.status === 'rejected');
     } catch {}
   }, []);
 
@@ -116,7 +123,8 @@ export default function ClientHome({ navigation }: any) {
   // branch-scan flow), so a fresh booking shows up without a manual pull.
   useFocusEffect(useCallback(() => {
     load();
-    if (consumePaymentDone()) setShowPaidToast(true);
+    const done = consumePaymentDone();
+    if (done) setShowPaidToast(done);
   }, [load]));
 
   // While a car is on the go, its status changes on the WORKER's phone, not
@@ -176,8 +184,7 @@ export default function ClientHome({ navigation }: any) {
     if (promptWash) setDismissedPrompts((ids) => [...ids, promptWash.id]);
   };
 
-  // Not on screen right now (see the trackers below) — kept ready for when
-  // "Cancel booking" gets its place in the design. Only a booking nobody
+  // "Cancel booking" under each tracker. Only a booking nobody
   // has taken yet can be cancelled; any points spent on it come back, and
   // cancelling one car of a 2-for-1 pair hands the offer back (the other
   // car then carries on at its own price).
@@ -277,17 +284,26 @@ export default function ClientHome({ navigation }: any) {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} />}
       >
+        {offline ? <OfflineBanner onRetry={load} /> : null}
+
         <NotificationPrompt actorId={actor?.id} />
 
         {/* Same banner, same copy, same tap target as the worker's screen —
             it opens the client's own Loyalty screen rather than a points
             sheet, since that is the equivalent "see the detail" surface a
             client actually has. */}
-        <RewardsBanner
-          headline={`Get up to ${compactUgx(Number(points?.worth_ugx || 0) || 200000)} in rewards`}
-          amount={compactUgx(Number(points?.worth_ugx || 0) || 200000)}
-          onPress={() => navigation.navigate('Points')}
-        />
+        {/* Only real numbers: the stores treat an invented "up to 200K"
+            as a misleading claim. With nothing earned yet it says how
+            points are earned instead of showing a figure. */}
+        {Number(points?.worth_ugx || 0) > 0 ? (
+          <RewardsBanner
+            headline={`You have ${compactUgx(Number(points.worth_ugx))} in rewards`}
+            amount={compactUgx(Number(points.worth_ugx))}
+            onPress={() => navigation.navigate('Points')}
+          />
+        ) : (
+          <RewardsBanner headline="Earn points on every wash" onPress={() => navigation.navigate('Points')} />
+        )}
 
         {/* One track per car. With more than one on the go, each is named
             so the client can tell which car is where. */}
@@ -302,11 +318,24 @@ export default function ClientHome({ navigation }: any) {
               </View>
             ) : null}
             <WashTracker status={w.status} />
+            {/* Only while nobody has taken the car — the server refuses
+                anything later. Without it a booking nobody picks up stays
+                "Booked" for good, which reviewers flag as a dead end. */}
+            {w.status === 'requested' && !w.started_by_worker_id ? (
+              <TouchableOpacity
+                onPress={() => alert('Cancel this booking?', 'Any points you used come back to you.', [
+                  { text: 'Keep it', style: 'cancel' },
+                  { text: 'Cancel booking', style: 'destructive', onPress: () => cancelBooking(w.id) },
+                ])}
+                disabled={cancelling}
+                style={styles.cancelLink}
+                accessibilityRole="button"
+              >
+                <Text style={styles.cancelText}>{cancelling ? 'Cancelling…' : 'Cancel booking'}</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         ))}
-        {/* "Cancel booking" was shown here under the tracker; taken off the
-            home screen until its place in the design is decided. The logic
-            (cancelBooking above) is kept, so it only needs a button. */}
 
         {/* Tapping a tile jumps straight into the same branch-scan step the
             orange bar below starts — a client still has no branch_id on
@@ -316,20 +345,15 @@ export default function ClientHome({ navigation }: any) {
             confirm step instead of picking again. */}
         <View style={styles.tileGrid}>
           {serviceTiles.map((t: any, i: number) => {
-            // Quick UI-only pass matching a reference mockup — the bikes
-            // tile gets a "New" badge and a short duration line, same props
-            // every other tile already supports. A real "is this new / how
-            // long does it take" data source is a later, deeper fix; this
-            // is just the visual for now.
-            const isBike = /bike/i.test(t.name || '');
+            // No made-up badges: the mockup's "New" and "30 mins" on the bikes
+            // tile had no data behind them, and the stores count invented
+            // claims as misleading. "With points" shows only when this
+            // customer actually has points to pay with.
             return (
               <ServiceTile
                 key={t.id || i}
                 name={t.name}
-                pointsBadge={i === 0 ? 'With points' : undefined}
-                badge={isBike ? 'New' : undefined}
-                badgeTone={isBike ? 'accent' : undefined}
-                meta={isBike ? '30 mins' : undefined}
+                pointsBadge={i === 0 && Number(points?.worth_ugx || 0) > 0 ? 'With points' : undefined}
                 onPress={() => navigation.navigate('BranchScan', { preselectServiceName: t.name })}
               />
             );
@@ -344,7 +368,7 @@ export default function ClientHome({ navigation }: any) {
         <View>
           <Text style={styles.sectionLabel}>Recent washes</Text>
           <View style={{ gap: spacing.sm }}>
-            {recentWashes.length === 0 ? (
+            {recentWashes.length === 0 && offline ? null : recentWashes.length === 0 ? (
               <Surface elevation="sm" padded="lg">
                 <EmptyState
                   icon="car"
@@ -408,6 +432,7 @@ export default function ClientHome({ navigation }: any) {
         visible={pickerOpen}
         onClose={() => setPickerOpen(false)}
         onPicked={(b) => navigation.navigate('BookWash', { branchId: b.id, branchName: b.name })}
+        onScan={() => navigation.navigate('BranchScan')}
       />
 
       <PaymentPromptSheet
@@ -415,19 +440,20 @@ export default function ClientHome({ navigation }: any) {
         wash={promptWash}
         onClose={dismissPrompt}
         onWaiting={() => promptWash && setForcePromptId(promptWash.id)}
-        onDone={(method, receiptNo, paid) => {
+        onDone={(method, receiptNo, paid, paidWith) => {
           const wash = { ...promptWash, receipt_no: receiptNo || promptWash?.receipt_no };
           dismissPrompt();
           load();
-          navigation.navigate('PaymentSuccess', { wash, method, paid });
+          navigation.navigate('PaymentSuccess', { wash, method, paid, paidWith });
         }}
       />
 
       {showPaidToast ? (
         <SuccessToast
           points={null}
-          onDismiss={() => setShowPaidToast(false)}
-          onViewPoints={() => { setShowPaidToast(false); setPointsOpen(true); }}
+          paid={showPaidToast.paid}
+          onDismiss={() => setShowPaidToast(null)}
+          onViewPoints={() => { setShowPaidToast(null); setPointsOpen(true); }}
         />
       ) : null}
 
@@ -463,6 +489,8 @@ const styles = StyleSheet.create({
   trackerHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: 2 },
   trackerTitle: { flex: 1, fontSize: font.sm, fontWeight: weight.bold, color: colors.text },
   trackerFree: { fontSize: font.xs, fontWeight: weight.heavy, color: colors.accentText },
+  cancelLink: { alignSelf: 'center', paddingVertical: spacing.sm, paddingHorizontal: spacing.md, marginTop: spacing.xs },
+  cancelText: { fontSize: font.sm, fontWeight: weight.semibold, color: colors.textMuted, textDecorationLine: 'underline' },
   // The same section heading every other role now uses (SectionHeader).
   sectionLabel: {
     fontSize: font.lg,

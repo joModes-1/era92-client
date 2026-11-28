@@ -6,6 +6,7 @@ import { colors, font, spacing, weight, tracking } from '../theme';
 import GradientButton from '../components/GradientButton';
 import CarWashLogo from '../components/CarWashLogo';
 import GradientText from '../components/GradientText';
+import { LINKS, openLink } from '../utils/links';
 
 /**
  * The very first screen anyone sees, right after the splash.
@@ -59,9 +60,13 @@ export default function WelcomeScreen() {
           onPress={() => navigation.navigate('Register')}
         />
 
+        {/* Both links open the real pages — the stores check that a
+            privacy policy is reachable from inside the app. */}
         <Text style={s.legal}>
-          By signing up you automatically accept our{' '}
-          <Text style={s.legalLink}>Terms & Conditions</Text>, privacy policy and cookie policy
+          By continuing you accept our{' '}
+          <Text style={s.legalLink} accessibilityRole="link" onPress={() => openLink(LINKS.terms)}>Terms & Conditions</Text>
+          {' '}and{' '}
+          <Text style={s.legalLink} accessibilityRole="link" onPress={() => openLink(LINKS.privacy)}>Privacy Policy</Text>
         </Text>
       </View>
     </SafeAreaView>

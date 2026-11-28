@@ -60,13 +60,13 @@ export function usePushNotifications(actorId: string | null | undefined) {
     (async () => {
       try {
         const existing = await Notifications.getPermissionsAsync();
-        console.log('[push] permission status:', existing.status);
+        if (__DEV__) console.log('[push] permission status:', existing.status);
         if (existing.status !== 'granted') return;
 
         await ensureAndroidChannel();
-        console.log('[push] channel ready, registering token for', actorId);
+        if (__DEV__) console.log('[push] channel ready, registering token');
         await registerToken(actorId);
-        console.log('[push] token registered successfully');
+        if (__DEV__) console.log('[push] token registered successfully');
         registeredFor.current = actorId;
       } catch (e: any) {
         // TEMPORARY: surfaced while diagnosing why no token has ever reached

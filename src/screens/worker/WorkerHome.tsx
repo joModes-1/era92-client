@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, StyleSheet, ScrollView, RefreshControl, Vibration, BackHandler } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import NotificationPrompt from '../../components/NotificationPrompt';
 import { useAuth } from '../../api/AuthContext';
 import { api } from '../../api';
 import { colors, spacing, soft } from '../../theme';
@@ -10,14 +11,15 @@ import { useAppAlert } from '../../components/AppAlert';
 import { SkeletonList, SlideToConfirm } from '../../components/ui';
 import { OfferCard, OfferFullScreen, OfferClosed } from './WorkerOffer';
 import CurrentCarCard from './WorkerCar';
-import { DutyBar, StatusCard, QuickTiles, DoneToday, SectionTitle } from './WorkerHomeParts';
+import { TodayCard, NextCarCard, QuickRows, DoneToday, SectionTitle, WalkInPayment, WalkInMethod, Earnings } from './WorkerHomeParts';
 
 /**
  * The worker's home (design: "Worker home, job offer, countdown, timed out"):
  *
- *  A. No job yet — the on-duty switch, "Ready for a car",
- *     cars waiting (none), cash to hand in, the week's rank, and what was
- *     done today.
+ *  A. No job yet — "Today" first (cars washed, money earned, progress to
+ *     their best day, the duty switch), then "Your next car" with the
+ *     walk-in as a real button, cash and the week's rank as quiet rows,
+ *     and what was done today with what each car paid them.
  *  B. A job is offered — the offer inline, with a swipe to take it and a
  *     countdown to when it goes to the next worker.
  *  C. The same offer full screen, the moment it arrives for a free worker.
@@ -67,10 +69,13 @@ export default function WorkerHome({ navigation }: any) {
   const [doneToday, setDoneToday] = useState<any[]>([]);
   const [wallet, setWallet] = useState<any>(null);
   const [board, setBoard] = useState<any[]>([]);
+  const [earnings, setEarnings] = useState<Earnings>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [taking, setTaking] = useState<string | null>(null);
+  // How a walk-in paid — they chose nothing in an app, so the worker says.
+  const [walkInMethod, setWalkInMethod] = useState<WalkInMethod>('cash');
   // The offer showing full screen, and the one that has just closed.
   const [fullId, setFullId] = useState<string | null>(null);
   const [closed, setClosed] = useState<{ wash: any; taken: boolean } | null>(null);
@@ -164,8 +169,16 @@ export default function WorkerHome({ navigation }: any) {
     }
   }, [actor?.id]);
 
+  // Today's totals for the hero. Not part of the 8-second poll: they only
+  // move when a car is settled, so they reload on focus, on pull-down, and
+  // whenever the "done today" list grows (below).
+  const loadEarnings = useCallback(() => {
+    api.myEarnings().then(setEarnings).catch(() => {});
+  }, []);
+
   useEffect(() => { (async () => { await load(); setLoading(false); })(); }, [load]);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => { load(); loadEarnings(); }, [load, loadEarnings]));
+  useEffect(() => { loadEarnings(); }, [doneToday.length, loadEarnings]);
 
   // Poll: a car can be assigned or booked at any time.
   useEffect(() => {
@@ -198,8 +211,12 @@ export default function WorkerHome({ navigation }: any) {
     return () => sub.remove();
   }, [fullId, closed]);
 
+  // A new car starts on cash again.
+  useEffect(() => { setWalkInMethod('cash'); }, [current?.id]);
+
   const onRefresh = async () => {
     setRefreshing(true);
+    loadEarnings();
     await load();
     setRefreshing(false);
   };
@@ -224,7 +241,7 @@ export default function WorkerHome({ navigation }: any) {
       // the worker actually collected it. Cash when nothing was declared.
       await api.settle(current.id, {
         unverified_reason: 'no_app',
-        payment_method: current.declared_payment_method || 'cash',
+        payment_method: current.declared_payment_method || (current.walk_in ? walkInMethod : 'cash'),
       });
       await load();
       alert('Payment confirmed', 'The car is settled.');
@@ -275,7 +292,7 @@ export default function WorkerHome({ navigation }: any) {
   const payLine = !current ? '' : paidOnline ? `Paid online by the client${current.online_payment_ref ? ` · ref ${current.online_payment_ref}` : ''}` : amountDue > 0
     ? (METHOD_LABEL[current.declared_payment_method]
       ? `Client chose ${METHOD_LABEL[current.declared_payment_method]}`
-      : "Client hasn't chosen how to pay yet")
+      : current.walk_in ? 'Walk-in · ask how the client is paying' : "Client hasn't chosen how to pay yet")
     : current.is_redemption ? (current.promo_key ? 'Free · 2-for-1 offer' : 'Free wash') : 'Paid with points';
 
   /** Why a worker who can see an offer can't swipe to take it. */
@@ -290,10 +307,10 @@ export default function WorkerHome({ navigation }: any) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      {/* No points pill: a worker's first number is today's work (the hero),
+          and the week's points sit in their own row below. */}
       <HomeTopBar
         branch={actor?.branch_name || 'Car Wash'}
-        points={Number(me?.points || 0)}
-        onPoints={() => navigation.navigate('Leaderboard')}
         onMenu={() => navigation.openDrawer?.()}
       />
 
@@ -306,10 +323,26 @@ export default function WorkerHome({ navigation }: any) {
             showsVerticalScrollIndicator={false}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} />}
           >
-            {/* ── The duty switch ── */}
-            <DutyBar dutyOn={dutyOn} online={online} onToggle={() => toggleDuty(!dutyOn)} />
+            {/* Workers were never asked, so on iPhone a new car arrived in
+                silence while the app was in the background. */}
+            <NotificationPrompt
+              actorId={actor?.id}
+              title="Get told when a car is waiting"
+              body="Turn on notifications so you hear about new cars even when the app is closed."
+            />
 
-            {/* ── The car you're on, or where you stand ── */}
+            {/* ── Today: what they've done and earned, and the duty switch.
+                One line while a car is on, so the car keeps the middle. ── */}
+            <TodayCard
+              earnings={earnings}
+              doneCount={doneToday.length}
+              compact={!!current}
+              dutyOn={dutyOn}
+              onToggleDuty={() => toggleDuty(!dutyOn)}
+              onPress={() => navigation.navigate('My Account')}
+            />
+
+            {/* ── The car you're on, or your next one ── */}
             {current ? (
               <CurrentCarCard
                 car={current}
@@ -320,8 +353,23 @@ export default function WorkerHome({ navigation }: any) {
                 payLine={payLine}
               />
             ) : (
-              <StatusCard dutyOn={dutyOn} waiting={waiting.length} onGoOnDuty={() => toggleDuty(true)} />
+              <View style={{ gap: 10 }}>
+                <SectionTitle title="Your next car" />
+                <NextCarCard
+                  dutyOn={dutyOn}
+                  waiting={waiting.length}
+                  canAccept={canAccept}
+                  online={online}
+                  onGoOnDuty={() => toggleDuty(true)}
+                  onWalkIn={() => navigation.navigate('BookWash', { walkIn: true })}
+                />
+              </View>
             )}
+
+            {/* ── A walk-in ready to pay: how did they pay? ── */}
+            {current?.stage === 'ready' && current.walk_in && amountDue > 0 && !paidOnline && !current.declared_payment_method ? (
+              <WalkInPayment amountDue={amountDue} method={walkInMethod} onMethod={setWalkInMethod} />
+            ) : null}
 
             {/* ── Cars waiting (only when there are some) ── */}
             {waiting.length > 0 ? (
@@ -345,7 +393,7 @@ export default function WorkerHome({ navigation }: any) {
             ) : null}
 
             {/* ── Cash to hand in · this week ── */}
-            <QuickTiles
+            <QuickRows
               owes={owes}
               rank={me ? Number(me.rank) : null}
               weekPoints={Number(me?.points || 0)}

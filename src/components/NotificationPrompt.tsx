@@ -18,7 +18,16 @@ const DISMISSED_KEY = 'notificationPromptDismissed';
  * (tracked locally, not per actor, since the OS permission itself is
  * per-device) and dismissed for good once the person taps either button.
  */
-export default function NotificationPrompt({ actorId }: { actorId: string | null | undefined }) {
+export default function NotificationPrompt({
+  actorId,
+  title = 'Get notified when a car is ready',
+  body = 'Turn on notifications to know the moment a wash is done.',
+}: {
+  actorId: string | null | undefined;
+  /** Wording for the role: a worker is told about new cars, not ready ones. */
+  title?: string;
+  body?: string;
+}) {
   const [visible, setVisible] = useState(false);
 
   // On the web there is no card: the browser asks in its own permission
@@ -79,8 +88,8 @@ export default function NotificationPrompt({ actorId }: { actorId: string | null
         <Icon name="bell" size={16} color={colors.primary} />
       </View>
       <View style={{ flex: 1 }}>
-        <Text style={s.title}>Get notified when a car is ready</Text>
-        <Text style={s.body}>Turn on notifications to know the moment a wash is done.</Text>
+        <Text style={s.title}>{title}</Text>
+        <Text style={s.body}>{body}</Text>
         <View style={s.row}>
           <TouchableOpacity onPress={enable} activeOpacity={0.8} style={s.enableBtn}>
             <Text style={s.enableText}>Turn on</Text>

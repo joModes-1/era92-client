@@ -3,6 +3,8 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 const API_PORT = 3456;
+/** The live API — what a release build talks to when nothing else is set. */
+const PRODUCTION_API = 'https://carwashapi.villacode.site/api/v1';
 
 /**
  * Work out where the API lives.
@@ -17,6 +19,11 @@ const API_PORT = 3456;
 function resolveApiBase(): string {
   const override = process.env.EXPO_PUBLIC_API_URL;
   if (override) return override.replace(/\/+$/, '');
+
+  // A release build (store app, or an OTA update to one) must never fall
+  // through to a plain-http localhost guess: on a customer's phone that is
+  // a dead address. Only a dev session goes on to the guesses below.
+  if (!__DEV__) return PRODUCTION_API;
 
   if (Platform.OS === 'web') {
     // Browser: same host that served the page, API port.
@@ -34,14 +41,13 @@ function resolveApiBase(): string {
   const host = hostUri.split(':')[0];
   if (host) return `http://${host}:${API_PORT}/api/v1`;
 
-  // Standalone build with no dev server — must be configured explicitly.
   return `http://localhost:${API_PORT}/api/v1`;
 }
 
 const BASE = resolveApiBase();
 
 // Printed once at startup so a failing device can be diagnosed instantly.
-console.log(`[api] base URL: ${BASE}`);
+if (__DEV__) console.log(`[api] base URL: ${BASE}`);
 
 let accessToken: string | null = null;
 let refreshToken: string | null = null;
@@ -104,22 +110,35 @@ async function tryRefresh(): Promise<boolean> {
   if (!refreshToken) return false;
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+      let data: any;
       try {
         const res = await fetch(`${BASE}/auth/platform/refresh`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refresh_token: refreshToken }),
+          signal: ctrl.signal,
         });
-        const data = await res.json();
-        if (!data.ok) return false;
-        await setTokens(data.data.access_token, data.data.refresh_token);
-        return true;
+        data = await res.json();
       } catch {
-        return false;
+        // Couldn't reach the server — that says nothing about whether the
+        // session is still good, so don't sign the person out over it.
+        const err = new Error('No internet connection.') as Error & { code?: string };
+        err.code = 'NETWORK_ERROR';
+        throw err;
       } finally {
-        refreshInFlight = null;
+        clearTimeout(timer);
       }
-    })();
+      if (!data?.ok) return false;
+      await setTokens(data.data.access_token, data.data.refresh_token);
+      return true;
+    })().finally(() => {
+      // Cleared only once the new tokens are stored, so a request that
+      // starts meanwhile waits on this refresh rather than spending the
+      // already-rotated old token.
+      refreshInFlight = null;
+    });
   }
   return refreshInFlight;
 }
@@ -148,33 +167,79 @@ function isNetworkError(e: any): boolean {
   );
 }
 
-async function rawReq(method: string, path: string, body?: any): Promise<any> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+/**
+ * The words shown for a server error. Most server messages are already
+ * written for people ("That code is not right"); a few generic ones are
+ * not — "Request validation failed", "Internal server error" — and
+ * reached customers as-is through alert(e.message).
+ */
+function friendlyMessage(code: string | undefined, message: string | undefined, status: number): string {
+  // Only the generic wording is replaced: a specific server message ("Manager
+  // and worker must have a branch_id") tells the person what to fix.
+  if (code === 'VALIDATION_ERROR' && (!message || /^request validation failed/i.test(message))) {
+    return "Some of the details aren't right. Check them and try again.";
+  }
+  if (code === 'INTERNAL_ERROR' || status >= 500) {
+    return message && code && code !== 'INTERNAL_ERROR' ? message : 'Something went wrong on our side. Try again in a moment.';
+  }
+  if (code === 'RATE_LIMITED' || status === 429) return message || 'Too many tries. Wait a few minutes and try again.';
+  return message || 'Something went wrong. Try again.';
+}
+
+/**
+ * Every request gives up after this long. Without a limit a stalled
+ * connection left a spinner turning forever — the one failure a user can't
+ * get out of. Generous on purpose: sign-in can wait on an SMS gateway and a
+ * name lookup, and mobile data here is often slow.
+ */
+const REQUEST_TIMEOUT_MS = 20000;
+
+async function rawReq(method: string, path: string, body?: any, extraHeaders?: Record<string, string>): Promise<any> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(extraHeaders || {}) };
   if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
 
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, REQUEST_TIMEOUT_MS);
+
   let res: Response;
+  let data: any;
   try {
     res = await fetch(`${BASE}${path}`, {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
+      signal: ctrl.signal,
+    });
+    // Read the body under the same timer — a response can stall mid-body.
+    // A proxy error page (502 HTML) isn't JSON; that's a server problem,
+    // not something to show the user as a SyntaxError.
+    data = await res.json().catch((e) => {
+      if (timedOut) throw e;
+      return { ok: false, error: { code: 'BAD_RESPONSE', message: 'The server is having trouble. Try again in a moment.' } };
     });
   } catch (e: any) {
+    if (timedOut) {
+      const err = new Error('This is taking too long. Check your connection and try again.') as Error & { code?: string };
+      err.code = 'TIMEOUT';
+      throw err;
+    }
     if (isNetworkError(e)) {
       const err = new Error('No internet connection.') as Error & { code?: string };
       err.code = 'NETWORK_ERROR';
       throw err;
     }
     throw e;
+  } finally {
+    clearTimeout(timer);
   }
 
-  const data = await res.json();
   if (!data.ok) {
     // Carry the machine-readable parts of the error, not just its prose.
     // Callers were reduced to regex-matching the message to tell one failure
     // from another, and any structured detail the server sent — the name of
     // the worker who started a job, for instance — was thrown away here.
-    const err = new Error(data.error?.message || 'Request failed') as Error & {
+    const err = new Error(friendlyMessage(data.error?.code, data.error?.message, res.status)) as Error & {
       code?: string;
       details?: any;
       status?: number;
@@ -187,16 +252,16 @@ async function rawReq(method: string, path: string, body?: any): Promise<any> {
   return data.data;
 }
 
-async function req(method: string, path: string, body?: any): Promise<any> {
+async function req(method: string, path: string, body?: any, extraHeaders?: Record<string, string>): Promise<any> {
   try {
-    return await rawReq(method, path, body);
+    return await rawReq(method, path, body, extraHeaders);
   } catch (e: any) {
     // An expired/invalid access token gets one silent refresh-and-retry.
     // Never do this for the refresh call itself, or we'd loop forever.
     if (path !== '/auth/platform/refresh' && isTokenExpiredError(e?.message || '')) {
       const refreshed = await tryRefresh();
       if (refreshed) {
-        return rawReq(method, path, body);
+        return rawReq(method, path, body, extraHeaders);
       }
       // Refresh token is also dead — this session is genuinely over.
       await clearTokens();
@@ -356,6 +421,7 @@ export const api = {
   receiveCash: (staffId: string, amountUgx: number, note?: string) =>
     req('POST', `/wallet/${staffId}/cash-handover`, { amount_ugx: amountUgx, note }),
   myWallet: () => req('GET', '/wallet/me'),
+  myEarnings: () => req('GET', '/washes/mine/earnings'),
   closeShift: (id: string, counted: number, notes?: string) =>
     req('POST', `/shifts/${id}/close`, { counted_cash_ugx: counted, notes }),
 
@@ -388,6 +454,12 @@ export const api = {
   // shift and no wash already in progress; races against other workers
   // safely.
   acceptWash: (id: string) => req('POST', `/washes/${id}/accept`),
+  // A walk-in: a client at the bay who doesn't want the app. The worker
+  // types the car in; a phone number (optional) puts the wash on that
+  // number's account for points and an SMS receipt. The key makes a retry
+  // after a dropped connection return the same wash, never a second one.
+  startWalkIn: (data: { vehicle_class_id: string; service_id: string; plate?: string; vehicle_color?: string; client_phone?: string }, idempotencyKey: string) =>
+    req('POST', '/washes', data, { 'Idempotency-Key': idempotencyKey }),
   washDone: (id: string) => req('POST', `/washes/${id}/wash-done`),
   settle: (id: string, data: any) => req('POST', `/washes/${id}/settle`, data),
   listWashes: (params?: string) => req('GET', `/washes${params ? '?' + params : ''}`),
@@ -580,8 +652,11 @@ export const api = {
     req('POST', `/me/washes/${washId}/payment-intent`, data),
   // PesaPal: start paying a wash (returns the hosted checkout link) and ask
   // where a payment stands.
-  startPayment: (washId: string, phone?: string) =>
-    req('POST', '/me/payments', { wash_id: washId, phone }),
+  // return_url: the app link PesaPal's return page sends the customer back
+  // to (see utils/paymentBrowser); left out where that can't work.
+  startPayment: (washId: string, phone?: string, returnUrl?: string) =>
+    req('POST', '/me/payments', { wash_id: washId, phone, return_url: returnUrl }),
   getPayment: (paymentId: string) => req('GET', `/me/payments/${paymentId}`),
+  paymentsAvailable: () => req('GET', '/me/payments/available') as Promise<{ online: boolean }>,
   cancelBookingRequest: (washId: string) => req('POST', `/me/washes/${washId}/cancel-request`),
 };

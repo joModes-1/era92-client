@@ -3,6 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { api } from '../../api';
 import { colors, font, spacing, weight, tracking } from '../../theme';
 import Badge from '../../components/Badge';
+import { washStatusLabel, isUnpaidOutcome, shortDate, localMonthKey } from '../../utils/washStatus';
 import { ReportScreen } from './reportHelpers';
 import { Surface, SectionHeader, EmptyState, ListRow, MetricStrip } from '../../components/ui';
 
@@ -12,7 +13,7 @@ const ugx = (n: any) => Number(n || 0).toLocaleString();
 function groupByMonth(rows: any[]) {
   const map = new Map<string, any[]>();
   rows.forEach((w) => {
-    const key = w.started_at?.slice(0, 7) || 'unknown';
+    const key = localMonthKey(w.started_at);
     if (!map.has(key)) map.set(key, []);
     map.get(key)!.push(w);
   });
@@ -21,7 +22,7 @@ function groupByMonth(rows: any[]) {
 
 function monthLabel(key: string) {
   if (key === 'unknown') return 'Undated';
-  const now = new Date().toISOString().slice(0, 7);
+  const now = localMonthKey(new Date().toISOString());
   if (key === now) return 'This month';
   return new Date(key + '-01T00:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 }
@@ -42,7 +43,10 @@ export default function HistoryScreen() {
           );
         }
 
-        const spend = data.reduce((s: number, w: any) => s + Number(w.quoted_amount_ugx || 0), 0);
+        // Cancelled and refunded washes cost nothing, so they don't count
+        // toward what the customer has spent (or the average).
+        const paidFor = data.filter((w: any) => !isUnpaidOutcome(w.status));
+        const spend = paidFor.reduce((s: number, w: any) => s + Number(w.quoted_amount_ugx || 0), 0);
         const months = groupByMonth(data);
 
         return (
@@ -51,9 +55,9 @@ export default function HistoryScreen() {
             <Surface elevation="sm">
               <MetricStrip
                 items={[
-                  { label: 'Visits', value: data.length, tone: 'primary' },
+                  { label: 'Visits', value: paidFor.length, tone: 'primary' },
                   { label: 'Total UGX', value: ugx(spend) },
-                  { label: 'Avg UGX', value: ugx(Math.round(spend / data.length)) },
+                  { label: 'Avg UGX', value: ugx(paidFor.length ? Math.round(spend / paidFor.length) : 0) },
                 ]}
               />
             </Surface>
@@ -69,13 +73,13 @@ export default function HistoryScreen() {
                       leadingTone={w.status === 'settled' ? 'success' : 'neutral'}
                       title={`#${w.job_no}`}
                       subtitle={`${w.vehicle_class_name} · ${w.service_name}`}
-                      meta={w.started_at?.slice(0, 10)}
+                      meta={shortDate(w.started_at)}
                       value={ugx(w.quoted_amount_ugx)}
                       valueSub="UGX"
                       last={i === rows.length - 1}
                       trailing={
                         w.status !== 'settled'
-                          ? <Badge label={w.status} tone="neutral" small />
+                          ? <Badge label={washStatusLabel(w.status)} tone="neutral" small />
                           : undefined
                       }
                     />

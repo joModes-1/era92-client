@@ -390,7 +390,7 @@ export function ScanBar({ onPress, onManual }: { onPress: () => void; onManual: 
         </CssGradient>
       </TouchableOpacity>
       <TouchableOpacity onPress={onManual} activeOpacity={0.6} style={s.manualBtn}>
-        <Text style={s.manualText}>Scan to enter car details</Text>
+        <Text style={s.manualText}>Or type the branch code</Text>
       </TouchableOpacity>
     </View>
   );
@@ -465,9 +465,11 @@ export function PromptRow({
  * it never blocks the next car.
  */
 export function SuccessToast({
-  points, onDismiss, onViewPoints,
+  points, paid, onDismiss, onViewPoints,
 }: {
   points?: number | null;
+  /** Money already went through online — nothing left to pay. */
+  paid?: boolean;
   onDismiss: () => void;
   onViewPoints: () => void;
 }) {
@@ -483,11 +485,14 @@ export function SuccessToast({
           <Icon name="times" size={12} color="rgba(255,255,255,0.85)" />
         </TouchableOpacity>
 
-        {/* Shown after the client picks how to pay — nothing has been charged
-            yet; the attendant confirms the payment at the bay. */}
-        <Text style={s.toastTitle}>Payment method saved</Text>
+        {/* After an online payment that went through: nothing left to pay.
+            Otherwise only the method is saved; the attendant confirms the
+            payment at the bay. */}
+        <Text style={s.toastTitle}>{paid ? 'Payment received' : 'Payment method saved'}</Text>
         <Text style={s.toastBody}>
-          Pay the attendant when your car is ready — you earn your points once they confirm it
+          {paid
+            ? 'Thanks — you have nothing more to pay. Your points will show in your account shortly'
+            : 'Pay the attendant when your car is ready — you earn your points once they confirm it'}
           {points ? <>{' '}(<Text style={s.toastPoints}>+{points} points</Text>)</> : null}
         </Text>
 
