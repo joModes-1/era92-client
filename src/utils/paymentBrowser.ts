@@ -1,12 +1,14 @@
 import { Linking, Platform } from 'react-native';
 
 /**
- * Opening PesaPal's checkout so the customer comes back to the app.
+ * Opening a payment page (when Flutterwave asks for one) so the customer
+ * comes back to the app. Most mobile-money payments need no page at all:
+ * the customer approves a prompt on their phone.
  *
  * It used to open in the phone's browser with nothing to bring the person
  * back: they finished paying and were left on a web page. Now it opens in
  * an in-app browser session that waits for our own link (carwash92://…).
- * The server's PesaPal return page redirects to that link, which closes the
+ * The server's payment return page redirects to that link, which closes the
  * browser and resolves here, so the screen can check the payment at once.
  *
  * expo-web-browser is a native module. A phone running a build from before
@@ -31,7 +33,7 @@ export function canReturnToApp(): boolean {
 
 /**
  * Opens the checkout. Resolves when the customer is back in the app —
- * 'returned' when PesaPal's return page sent them, 'closed' when they shut
+ * 'returned' when the server's return page sent them, 'closed' when they shut
  * the browser themselves, 'opened' where we can't tell (web, older builds).
  * Rejects only if the page could not be opened at all.
  */

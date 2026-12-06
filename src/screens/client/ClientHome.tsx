@@ -439,7 +439,11 @@ export default function ClientHome({ navigation }: any) {
         visible={!!promptWash}
         wash={promptWash}
         onClose={dismissPrompt}
-        onWaiting={() => promptWash && setForcePromptId(promptWash.id)}
+        onStarted={(p) => {
+          const wash = promptWash;
+          dismissPrompt();
+          navigation.navigate('CompletePayment', { wash, ...p });
+        }}
         onDone={(method, receiptNo, paid, paidWith) => {
           const wash = { ...promptWash, receipt_no: receiptNo || promptWash?.receipt_no };
           dismissPrompt();

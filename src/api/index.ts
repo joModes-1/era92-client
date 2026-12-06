@@ -650,12 +650,23 @@ export const api = {
   // does NOT charge anything — see PaymentMethodScreen.tsx for why.
   declarePaymentIntent: (washId: string, data: { method: 'cash' | 'mtn' | 'airtel'; phone?: string }) =>
     req('POST', `/me/washes/${washId}/payment-intent`, data),
-  // PesaPal: start paying a wash (returns the hosted checkout link) and ask
-  // where a payment stands.
-  // return_url: the app link PesaPal's return page sends the customer back
-  // to (see utils/paymentBrowser); left out where that can't work.
-  startPayment: (washId: string, phone?: string, returnUrl?: string) =>
-    req('POST', '/me/payments', { wash_id: washId, phone, return_url: returnUrl }),
+  // Mobile money (Flutterwave): charge the customer's number, then ask where
+  // the payment stands. The answer says what the customer does next:
+  // next_action 'payment_instruction' — approve the prompt on the phone
+  // (instruction holds Flutterwave's wording); 'redirect_url' — open
+  // redirect_url and finish there.
+  // return_url: the app link the server's return page sends the customer
+  // back to after such a page (see utils/paymentBrowser); left out where that
+  // can't work.
+  startPayment: (washId: string, phone: string, network: 'mtn' | 'airtel', returnUrl?: string) =>
+    req('POST', '/me/payments', { wash_id: washId, phone, network, return_url: returnUrl }) as Promise<{
+      payment_id: string;
+      amount_ugx: number;
+      status: 'pending' | 'succeeded';
+      next_action: 'payment_instruction' | 'redirect_url' | string | null;
+      instruction: string | null;
+      redirect_url: string | null;
+    }>,
   getPayment: (paymentId: string) => req('GET', `/me/payments/${paymentId}`),
   paymentsAvailable: () => req('GET', '/me/payments/available') as Promise<{ online: boolean }>,
   cancelBookingRequest: (washId: string) => req('POST', `/me/washes/${washId}/cancel-request`),

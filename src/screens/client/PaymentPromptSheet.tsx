@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, Image, StyleSheet, TouchableOpacity, TextInput, Linking } from 'react-native';
 import { api } from '../../api';
 import { colors, radii, font, spacing, weight, noFocusRing } from '../../theme';
@@ -7,7 +7,7 @@ import Icon from '../../components/Icon';
 import UgandaFlag from '../../components/UgandaFlag';
 import { ugLocalDigits } from '../../utils/phone';
 import { useOnlinePayments } from './useOnlinePayments';
-import { openPaymentPage, canReturnToApp, PAYMENT_RETURN_URL } from '../../utils/paymentBrowser';
+import { canReturnToApp, PAYMENT_RETURN_URL } from '../../utils/paymentBrowser';
 import { Sheet } from '../../components/ui';
 
 type Method = 'mtn' | 'airtel' | 'cash';
@@ -17,20 +17,25 @@ type Method = 'mtn' | 'airtel' | 'cash';
  * payment-method picker.
  *
  * Cash only records the client's declared method (POST /payment-intent) — a
- * worker collects it at the bay. MTN and Airtel go through PesaPal: the app
- * opens PesaPal's checkout page, the client pays there, and this sheet waits
- * for the server to confirm it (the server asks PesaPal itself).
+ * worker collects it at the bay. MTN and Airtel are charged through
+ * Flutterwave: the server sends a payment prompt to the client's phone, they
+ * approve it with their mobile-money PIN, and this sheet waits for the server
+ * to confirm it (the server asks Flutterwave itself). Now and then
+ * Flutterwave asks for a page instead; then the sheet opens it.
  */
 export default function PaymentPromptSheet({
-  visible, wash, onClose, onDone, onWaiting,
+  visible, wash, onClose, onDone, onStarted,
 }: {
   visible: boolean;
   wash: any;
   onClose: () => void;
-  /** paidWith: how PesaPal says they actually paid (they can switch there). */
+  /** paidWith: the network Flutterwave says was charged. */
   onDone: (method: Method, receiptNo?: string, paid?: boolean, paidWith?: string | null) => void;
-  /** Called when a PesaPal payment has started, so the screen keeps this sheet up while it waits. */
-  onWaiting?: () => void;
+  /**
+   * A mobile-money charge has started. The screen takes the customer to the "Complete payment" page,
+   * which waits for the phone approval and then goes on to the receipt.
+   */
+  onStarted: (p: { paymentId: string; url: string | null; method: 'mtn' | 'airtel'; phone: string; receipt?: string }) => void;
 }) {
   const [step, setStep] = useState<'prompt' | 'method'>('prompt');
   const online = useOnlinePayments();
@@ -40,47 +45,11 @@ export default function PaymentPromptSheet({
   const [phone, setPhone] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  // Set once PesaPal's page has been opened: the payment we are waiting on.
-  const [awaiting, setAwaiting] = useState<{ id: string; url: string; receipt?: string } | null>(null);
-  const finished = useRef(false);
-  // The screen may hide and re-show this sheet while PesaPal's page is open
-  // (it re-reads the booking); a payment in flight must survive that.
-  const waitingRef = useRef(false);
-  waitingRef.current = !!awaiting;
-
   useEffect(() => {
-    if (visible && !waitingRef.current) { setStep('prompt'); setError(''); setAwaiting(null); finished.current = false; }
+    if (visible) { setStep('prompt'); setError(''); }
   }, [visible]);
 
-  const close = () => { setAwaiting(null); onClose(); };
-
-  // Takes the payment explicitly: right after the PesaPal browser closes,
-  // the `awaiting` state seen by this render can still be the old value.
-  const checkPaymentFor = async (a: { id: string; receipt?: string } | null, quiet = false) => {
-    if (!a || finished.current) return;
-    try {
-      const p: any = await api.getPayment(a.id);
-      if (p?.status === 'succeeded') { finished.current = true; onDone(method, a.receipt, true, p?.paid_with); }
-      else if (p?.status === 'failed' && !quiet) { setAwaiting(null); setError('The payment did not go through. You have not been charged. Try again.'); }
-    } catch { /* keep waiting; the next check retries */ }
-  };
-  const checkPayment = (quiet = false) => checkPaymentFor(awaiting, quiet);
-
-  // Opens PesaPal in the in-app browser; when the customer comes back
-  // (sent by PesaPal, or by closing it) the payment is checked at once
-  // instead of waiting for the next poll.
-  const openPay = (a: { id: string; url: string; receipt?: string }) => {
-    openPaymentPage(a.url)
-      .then((how) => { if (how !== 'opened') checkPaymentFor(a, how === 'closed'); })
-      .catch(() => setError('Could not open the payment page. Tap "Open payment page".'));
-  };
-
-  // While the PesaPal page is open elsewhere, ask the server every few seconds.
-  useEffect(() => {
-    if (!awaiting) return;
-    const t = setInterval(() => checkPayment(true), 3000);
-    return () => clearInterval(t);
-  }, [awaiting]);
+  const close = () => onClose();
 
   // What is still owed after any points spent at booking.
   const amount = Number(wash?.amount_due_ugx ?? wash?.quoted_amount_ugx ?? 0).toLocaleString();
@@ -98,12 +67,18 @@ export default function PaymentPromptSheet({
       });
       if (needsPhone) {
         const local = phone.replace(/\D/g, '').replace(/^0/, '');
-        const p: any = await api.startPayment(wash.id, `0${local}`, canReturnToApp() ? PAYMENT_RETURN_URL : undefined);
-        const pending = { id: p.payment_id, url: p.redirect_url, receipt: res?.receipt_no };
-        setAwaiting(pending);
-        onWaiting?.();
+        const p = await api.startPayment(wash.id, `0${local}`, method as 'mtn' | 'airtel', canReturnToApp() ? PAYMENT_RETURN_URL : undefined);
+        // Approved before we even asked (rare): done.
+        if (p.status === 'succeeded') { onDone(method, res?.receipt_no, true, null); return; }
+        // Otherwise the "Complete payment" page waits for the phone approval and goes on to the receipt.
+        onStarted({
+          paymentId: p.payment_id,
+          url: p.next_action === 'redirect_url' ? p.redirect_url : null,
+          method: method as 'mtn' | 'airtel',
+          phone: `0${local}`,
+          receipt: res?.receipt_no,
+        });
         setSubmitting(false);
-        openPay(pending);
         return;
       }
       onDone(method, res?.receipt_no);
@@ -161,25 +136,16 @@ export default function PaymentPromptSheet({
 
           {error ? <Text style={s.error}>{error}</Text> : null}
 
-          {awaiting ? (
-            <View style={{ marginTop: spacing.lg, gap: spacing.md }}>
-              <Text style={s.waiting}>Waiting for your payment… finish it on the PesaPal page, then come back here.</Text>
-              <GradientButton size="action" full title="I've paid — check now" onPress={() => checkPayment(false)} />
-              <TouchableOpacity onPress={() => openPay(awaiting)} hitSlop={10} activeOpacity={0.6} style={{ alignItems: 'center' }}>
-                <Text style={s.closeText}>Open payment page</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
           <GradientButton variant="sweep" size="action" full
-            title={needsPhone ? `Pay UGX ${amount} with PesaPal` : `Pay UGX ${amount}`}
+            title={needsPhone ? `Pay UGX ${amount} with ${method === 'airtel' ? 'Airtel' : 'MTN'}` : `Pay UGX ${amount}`}
             onPress={pay}
             loading={submitting}
             disabled={!canPay}
             style={{ marginTop: spacing.lg }}
           />
-          )}
         </View>
       )}
+
     </Sheet>
   );
 }

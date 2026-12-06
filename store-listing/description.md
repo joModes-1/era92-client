@@ -13,7 +13,7 @@ Book a car wash, pay with mobile money and earn points on every wash.
 
 FOR DRIVERS
 • Book in seconds: scan the branch QR code or find a branch near you.
-• Pay your way: MTN Mobile Money or Airtel Money, securely through PesaPal. Or pay cash at the bay.
+• Pay your way: MTN Mobile Money or Airtel Money, securely through Flutterwave. Or pay cash at the bay.
 • Earn points on every wash and use them to pay for your next one.
 • First-time offer: wash two cars for the price of one (once per customer, both cars on one booking).
 • Follow every car you have on the go, and keep your receipts in one place.

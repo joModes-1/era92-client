@@ -23,21 +23,20 @@ export default function PaymentSuccessScreen() {
   const amountDue = wash?.amount_due_ugx != null ? Number(wash.amount_due_ugx) : Number(wash?.quoted_amount_ugx || 0);
   const methodName = method === 'mtn' ? 'MTN Mobile Money' : method === 'airtel' ? 'Airtel Money' : 'cash';
 
-  // Honest copy: nothing has been charged at this point. In-app mobile
-  // money arrives with the PesaPal integration; until then every method is
-  // paid to the attendant, who confirms it in the worker app.
+  // Honest copy: `paid` only when the server confirmed the mobile-money
+  // payment with Flutterwave. Otherwise nothing has been charged, and the
+  // attendant collects and confirms it in the worker app.
   const title = paid ? 'Payment received' : method === 'cash' ? 'Pay at the bay' : 'Payment method saved';
   const sub = paid
-    ? `UGX ${amountDue.toLocaleString()} received through PesaPal. The attendant has nothing to collect.`
+    ? `UGX ${amountDue.toLocaleString()} received by ${methodName}. The attendant has nothing to collect.`
     : amountDue <= 0
     ? 'Nothing more to pay — your points cover this wash.'
     : method === 'cash'
       ? `Hand UGX ${amountDue.toLocaleString()} cash to the attendant when your car is ready. They confirm it in the app.`
       : `Pay UGX ${amountDue.toLocaleString()} with ${methodName} to the attendant at the bay. They confirm it in the app.`;
 
-  // After an online payment, what PesaPal says was actually used — the
-  // customer can pick a different channel on PesaPal's page than the one
-  // they tapped in the app.
+  // After an online payment, the network Flutterwave says was charged, which
+  // is what the receipt should show.
   const picked =
     method === 'mtn' ? 'MTN MoMo'
       : method === 'airtel' ? 'Airtel Money'

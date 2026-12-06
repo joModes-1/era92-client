@@ -21,10 +21,12 @@ import { openPaymentPage, canReturnToApp, PAYMENT_RETURN_URL } from '../../utils
  * with no money moving yet — not a bottom sheet, since nothing here is
  * happening in the middle of some other task.
  *
- * MTN and Airtel go through PesaPal: the app opens PesaPal's checkout page,
- * the customer pays there, and this screen waits for the server to confirm
- * it (the server asks PesaPal itself — nothing here is trusted). Cash is
- * still only a declaration for the worker to confirm at the bay.
+ * MTN and Airtel are charged through Flutterwave: the server sends a payment
+ * prompt to the customer's phone, they approve it with their PIN, and this
+ * screen waits for the server to confirm it (the server asks Flutterwave
+ * itself — nothing here is trusted). If Flutterwave asks for a page instead,
+ * it opens in the in-app browser. Cash is still only a declaration for the
+ * worker to confirm at the bay.
  */
 type PaymentMethod = 'mtn' | 'airtel' | 'cash';
 
@@ -40,44 +42,10 @@ export default function PaymentMethodScreen() {
   useEffect(() => { if (!SHOW_MOBILE_MONEY) setMethod('cash'); }, [SHOW_MOBILE_MONEY]);
   const [phone, setPhone] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  // Set once PesaPal's page has been opened: the payment we are waiting on.
-  const [awaiting, setAwaiting] = useState<{ id: string; url: string } | null>(null);
-  const done = useRef(false);
 
   const ugx = (n: any) => Number(n || 0).toLocaleString();
   const needsPhone = method === 'mtn' || method === 'airtel';
   const canSubmit = !needsPhone || phone.replace(/\D/g, '').length >= 9;
-
-  const finish = (paid: boolean, paidWith?: string | null) => {
-    if (done.current) return;
-    done.current = true;
-    navigation.replace('PaymentSuccess', { wash, method, paid, paidWith });
-  };
-
-  const checkPayment = async (id: string, quiet = false) => {
-    try {
-      const p: any = await api.getPayment(id);
-      if (p?.status === 'succeeded') finish(true, p?.paid_with);
-      else if (p?.status === 'failed' && !quiet) {
-        setAwaiting(null);
-        alert('Payment did not go through', 'You have not been charged for this attempt. You can try again.');
-      }
-    } catch { /* keep waiting; the next check will retry */ }
-  };
-
-  // While the PesaPal page is open elsewhere, ask the server every few seconds.
-  useEffect(() => {
-    if (!awaiting) return;
-    const t = setInterval(() => checkPayment(awaiting.id, true), 3000);
-    return () => clearInterval(t);
-  }, [awaiting]);
-
-  // In-app PesaPal browser; checked as soon as the customer is back.
-  const openPay = (id: string, url: string) => {
-    openPaymentPage(url)
-      .then((how) => { if (how !== 'opened') checkPayment(id, how === 'closed'); })
-      .catch(() => alert('Could not open the payment page', 'Tap "Open payment page" to try again.'));
-  };
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -85,12 +53,16 @@ export default function PaymentMethodScreen() {
     try {
       if (needsPhone) {
         await api.declarePaymentIntent(wash.id, { method, phone: `+256${phone.replace(/\D/g, '')}` });
-        const p: any = await api.startPayment(
-          wash.id, `0${phone.replace(/\D/g, '').slice(-9)}`, canReturnToApp() ? PAYMENT_RETURN_URL : undefined
+        const p = await api.startPayment(
+          wash.id, `0${phone.replace(/\D/g, '').slice(-9)}`, method, canReturnToApp() ? PAYMENT_RETURN_URL : undefined
         );
-        setAwaiting({ id: p.payment_id, url: p.redirect_url });
-        setSubmitting(false);
-        openPay(p.payment_id, p.redirect_url);
+        // Approved before we even asked (rare): straight to the receipt.
+        if (p.status === 'succeeded') { navigation.replace('PaymentSuccess', { wash, method, paid: true, paidWith: null }); return; }
+        // Otherwise the "Complete payment" page waits for the phone approval and goes on to the receipt.
+        navigation.replace('CompletePayment', {
+          wash, paymentId: p.payment_id, method, phone: `0${phone.replace(/D/g, '').slice(-9)}`,
+          url: p.next_action === 'redirect_url' ? p.redirect_url : null,
+        });
         return;
       }
       const res: any = await api.declarePaymentIntent(wash.id, {
@@ -128,7 +100,7 @@ export default function PaymentMethodScreen() {
             <Icon name="info-circle" size={12} color={colors.info} />
             <Text style={styles.honestyText}>
               {needsPhone
-                ? "You'll pay securely on PesaPal. Nothing is charged until you approve it on your phone."
+                ? "You'll get a payment prompt on this number. Nothing is charged until you approve it with your PIN."
                 : 'This does not charge you automatically — a worker will collect payment at the bay and confirm it against what you select here.'}
             </Text>
           </View>
@@ -184,19 +156,13 @@ export default function PaymentMethodScreen() {
             <Text style={styles.methodNoteText}>
               {method === 'cash'
                 ? 'Have this ready when you collect your car — the attendant will confirm it there.'
-                : "We'll open PesaPal so you can pay with mobile money or card. This page confirms it the moment it arrives."}
+                : 'Approve the prompt on your phone and this page confirms the payment the moment it arrives.'}
             </Text>
           </View>
 
-          {awaiting ? (
-            <View style={{ marginTop: spacing.xl, gap: spacing.md }}>
-              <Text style={styles.methodNoteText}>Waiting for your payment… finish it on the PesaPal page, then come back here.</Text>
-              <GradientButton title="I've paid — check now" onPress={() => checkPayment(awaiting.id)} size="lg" full />
-              <GradientButton title="Open payment page" variant="secondary" onPress={() => openPay(awaiting.id, awaiting.url)} size="lg" full />
-            </View>
-          ) : (
+          {(
           <GradientButton
-            title={needsPhone ? 'Pay with PesaPal' : 'Confirm payment method'}
+            title={needsPhone ? `Pay with ${method === 'airtel' ? 'Airtel Money' : 'MTN MoMo'}` : 'Confirm payment method'}
             onPress={submit}
             disabled={!canSubmit}
             loading={submitting}

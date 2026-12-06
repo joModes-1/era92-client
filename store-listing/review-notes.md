@@ -19,7 +19,7 @@ CUSTOMER FLOW
 1. Sign in as the customer.
 2. Tap "Scan" (or any service tile). On the scan screen tap "Enter branch code", type REV and confirm. (Or tap the branch name at the top of the home screen to pick from the list.)
 3. Choose a vehicle and service and confirm the booking. The home screen shows the tracker, with "Cancel booking" under it.
-4. Payment happens after the wash, by mobile money (PesaPal) or cash at the bay. It is for a physical service, so in-app purchase does not apply (Guideline 3.1.3(e)).
+4. Payment happens after the wash, by mobile money (Flutterwave) or cash at the bay. It is for a physical service, so in-app purchase does not apply (Guideline 3.1.3(e)).
 
 WORKER / MANAGER FLOW (optional)
 5. Leave the customer booking open. Sign out (Menu › Profile › Log out) and sign in as the worker. Switch "On duty" on: the booking is offered to the worker, who can accept it and finish it with the slide.

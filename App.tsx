@@ -75,6 +75,7 @@ import BranchScanScreen from './src/screens/client/BranchScanScreen';
 import BookWashScreen from './src/screens/client/BookWashScreen';
 import PaymentMethodScreen from './src/screens/client/PaymentMethodScreen';
 import PaymentSuccessScreen from './src/screens/client/PaymentSuccessScreen';
+import CompletePaymentScreen from './src/screens/client/CompletePaymentScreen';
 
 import { View, Platform } from 'react-native';
 import { colors, soft } from './src/theme';
@@ -303,6 +304,8 @@ function RootNavigator() {
           {/* No separate progress screen — the 3-stage tracker lives on
               ClientHome itself now, so booking pops straight back there. */}
           <Stack.Screen name="PaymentMethod" component={PaymentMethodScreen} options={{ presentation: 'modal' }} />
+          {/* Right after Pay with MTN/Airtel: waits for the phone approval, then goes to the receipt. */}
+          <Stack.Screen name="CompletePayment" component={CompletePaymentScreen} />
           {/* Matches PaymentReceipt's own internal full-screen Modal. */}
           <Stack.Screen name="PaymentSuccess" component={PaymentSuccessScreen} options={{ presentation: 'fullScreenModal' }} />
         </>

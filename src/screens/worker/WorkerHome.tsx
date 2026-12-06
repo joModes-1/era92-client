@@ -278,7 +278,7 @@ export default function WorkerHome({ navigation }: any) {
     }
   };
 
-  // Paid through PesaPal already: the money is in, there is nothing to collect.
+  // Paid online (Flutterwave) already: the money is in, there is nothing to collect.
   const paidOnline = !!current?.paid_online_at;
   const amountDue = current
     ? (current.is_redemption || paidOnline ? 0 : Number(current.quoted_amount_ugx) - Number(current.points_value_ugx || 0))
