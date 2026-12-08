@@ -10,7 +10,7 @@ import Icon from './LineIcon';
  * outline, colour-tinted tiles with the icon on a white chip, pill chips and
  * buttons that fill with the brand gradient when on, and rounded gradient
  * bars. Every colour is a theme token (`tint`, `soft`, the brand gradient),
- * so these sit with the rest of Era92 Carwash.
+ * so these sit with the rest of era92 Carwash.
  */
 
 const tabular = staffType.tabular;

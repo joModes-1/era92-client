@@ -1,5 +1,5 @@
-// ─── Era92 Carwash Design System ────────────────────────────────────────
-// Violet-to-blue brand with an orange accent, taken from the Era92 Carwash
+// ─── era92 Carwash Design System ────────────────────────────────────────
+// Violet-to-blue brand with an orange accent, taken from the era92 Carwash
 // mark. Depth comes from elevation and tonal layering, not from borders on
 // white boxes.
 //
