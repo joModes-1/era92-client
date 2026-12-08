@@ -1,15 +1,15 @@
-# 92 CarWash – store listing text
+# Era92 Carwash – store listing text
 
 Package: com.era92.carwash · Category: Auto & Vehicles (or Lifestyle)
 
 ## Title (max 30)
-92 CarWash
+Era92 Carwash
 
 ## Short description (max 80)
 Book a car wash, pay with mobile money and earn points on every wash.
 
 ## Full description
-92 CarWash makes getting your car washed simple. Scan the QR code at a branch or pick one near you, choose your vehicle and wash, and you're in the queue. Watch your car's progress in the app and get a notification the moment it's ready.
+Era92 Carwash makes getting your car washed simple. Scan the QR code at a branch or pick one near you, choose your vehicle and wash, and you're in the queue. Watch your car's progress in the app and get a notification the moment it's ready.
 
 FOR DRIVERS
 • Book in seconds: scan the branch QR code or find a branch near you.
@@ -28,7 +28,7 @@ Staff accounts are set up by the car-wash business; staff sign in with the numbe
 
 Sign in with just your phone number. No passwords to remember.
 
-92 CarWash is a product of Era92.
+Era92 Carwash is a product of Era92.
 
 ## What's new (version 1)
 First release.

@@ -171,7 +171,7 @@ export default function ProfileScreen() {
         <View>
           <SectionHeader title="Help & legal" />
           <Surface elevation="sm" padded="sm" style={{ paddingHorizontal: spacing.md }}>
-            <ListRow leading="life-ring" title="Help & support" subtitle="Contact the 92 CarWash team" onPress={() => openLink(LINKS.support)} />
+            <ListRow leading="life-ring" title="Help & support" subtitle="Contact the Era92 Carwash team" onPress={() => openLink(LINKS.support)} />
             <ListRow leading="shield-alt" title="Privacy policy" onPress={() => openLink(LINKS.privacy)} />
             <ListRow leading="file-alt" title="Terms & conditions" onPress={() => openLink(LINKS.terms)} />
             <ListRow leading="undo" title="Refunds & cancellations" onPress={() => openLink(LINKS.refunds)} last />

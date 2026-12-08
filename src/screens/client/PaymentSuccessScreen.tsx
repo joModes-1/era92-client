@@ -52,7 +52,7 @@ export default function PaymentSuccessScreen() {
       reference={wash?.receipt_no || wash?.job_no || 'Pending'}
       item={wash?.service_name || 'Wash'}
       paymentType={paymentTypeLabel}
-      recipient={wash?.branch_name || '92 Carwash'}
+      recipient={wash?.branch_name || 'Era92 Carwash'}
       amountUgx={amountDue}
       title={title}
       sub={sub}

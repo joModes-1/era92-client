@@ -24,7 +24,7 @@ export default function BranchQrPoster({
     <View style={s.poster}>
       <CarWashLogo height={26} color={colors.text} />
       <Text style={s.title}>Scan to wash</Text>
-      <Text style={s.sub}>Open the 92 CarWash app, tap “Scan to wash” and point your camera here.</Text>
+      <Text style={s.sub}>Open the Era92 Carwash app, tap “Scan to wash” and point your camera here.</Text>
 
       <View style={s.qrFrame}>
         <QRCode value={branchQrValue(orgId, branchCode)} size={size} color={colors.text} backgroundColor="#fff" ecl="M" />

@@ -4,7 +4,7 @@
  * The QR carries the organisation AND the branch code: a code like "NTD" is
  * only unique within one organisation (server: branches/clientBranchRoutes
  * /resolve). It is written as a link to the web app, so a phone's own camera
- * app opens 92 CarWash rather than showing raw text.
+ * app opens Era92 Carwash rather than showing raw text.
  *
  * Reading stays lenient: a bare code ("NTD", typed or from an older printed
  * QR) still works, scoped to the client's own organisation as before.

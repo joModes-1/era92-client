@@ -19,7 +19,7 @@ import { artFor } from './serviceArt';
  */
 
 /**
- * Brand bar: the 92 CarWash mark, the branch, and the points pill.
+ * Brand bar: the Era92 Carwash mark, the branch, and the points pill.
  *
  * The points pill is a worker-only concept (staff earn a per-wash incentive;
  * a client's loyalty progress has its own banner below, not a pill up here)

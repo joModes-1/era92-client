@@ -4,7 +4,7 @@ Fill in the code once REVIEW_OTP is set on the live server (see server/scripts/s
 
 ---
 
-92 CarWash lets customers book and pay for a car wash at a branch in Uganda. Sign-in is by phone number and a one-time SMS code. Because our SMS only reaches Ugandan networks, the numbers below accept a fixed code instead and no SMS is sent.
+Era92 Carwash lets customers book and pay for a car wash at a branch in Uganda. Sign-in is by phone number and a one-time SMS code. Because our SMS only reaches Ugandan networks, the numbers below accept a fixed code instead and no SMS is sent.
 
 Sign in: tap "Continue with phone number", enter the number (the +256 prefix is already filled in), then enter the code.
 
