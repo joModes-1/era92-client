@@ -24,6 +24,10 @@
       },
       "channel": "production"
     },
+    "play": {
+      "extends": "production",
+      "credentialsSource": "local"
+    },
     "development": {
       "developmentClient": true,
       "distribution": "internal",

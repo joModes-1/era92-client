@@ -40,3 +40,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# EAS local signing credentials (key passwords) - never commit
+credentials.json
+credentials/
